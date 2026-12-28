@@ -1,0 +1,374 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", "Outfit", system-ui, -apple-system, sans-serif;
+  --font-storybook: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+
+  /* Riot Hextech / TFT Palette Tokens */
+  --color-hextech-navy: #091428;
+  --color-hextech-deep: #060d1a;
+  --color-hextech-gold: #c8aa6e;
+  --color-hextech-gold-bright: #f0e6d2;
+  --color-hextech-gold-dark: #785a28;
+  --color-hextech-cyan: #0ac8b9;
+  --color-hextech-muted: #a09b8c;
+
+  /* Brand colors */
+  --color-primary-50: oklch(0.97 0.02 250);
+  --color-primary-100: oklch(0.93 0.04 250);
+  --color-primary-200: oklch(0.86 0.08 250);
+  --color-primary-300: oklch(0.76 0.12 250);
+  --color-primary-400: oklch(0.65 0.16 250);
+  --color-primary-500: oklch(0.55 0.18 250);
+  --color-primary-600: oklch(0.45 0.18 250);
+  --color-primary-700: oklch(0.38 0.15 250);
+
+  --color-accent-400: oklch(0.82 0.15 85);
+  --color-accent-500: oklch(0.75 0.16 85);
+  --color-accent-600: oklch(0.65 0.15 85);
+
+  --color-surface-900: oklch(0.15 0.02 260);
+  --color-surface-800: oklch(0.20 0.02 260);
+  --color-surface-700: oklch(0.28 0.02 260);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background: #060d1a;
+    color: #f0e6d2;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    position: relative;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: rgba(9, 20, 40, 0.55);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(200, 170, 110, 0.42);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(200, 170, 110, 0.72);
+  }
+}
+
+@keyframes hextech-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+  }
+}
+
+/* ── TFT / Riot Hextech Art Deco Component Primitives ── */
+@layer components {
+  .hextech-panel {
+    background: linear-gradient(180deg, rgba(13, 27, 50, 0.92) 0%, rgba(7, 15, 30, 0.95) 100%);
+    border: 1px solid rgba(200, 170, 110, 0.42);
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.16),
+      inset 0 0 0 1px rgba(120, 90, 40, 0.25),
+      0 18px 48px rgba(0, 0, 0, 0.65);
+  }
+
+  .hextech-chamfer {
+    clip-path: polygon(
+      12px 0,
+      calc(100% - 12px) 0,
+      100% 12px,
+      100% calc(100% - 12px),
+      calc(100% - 12px) 100%,
+      12px 100%,
+      0 calc(100% - 12px),
+      0 12px
+    );
+  }
+
+  .hextech-btn {
+    background: linear-gradient(180deg, #1b2b44 0%, #0d182b 100%);
+    border: 1px solid rgba(200, 170, 110, 0.45);
+    color: #f0e6d2;
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.14),
+      0 4px 14px rgba(0, 0, 0, 0.45);
+    transition: all 160ms ease;
+  }
+
+  .hextech-btn:hover:not(:disabled) {
+    border-color: #c8aa6e;
+    background: linear-gradient(180deg, #243857 0%, #11223b 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.24),
+      0 0 18px rgba(10, 200, 185, 0.22);
+    color: #ffffff;
+  }
+
+  .hextech-btn-play {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(180deg, #0fa3b1 0%, #076b7c 52%, #054958 100%);
+    border: 2px solid #c8aa6e;
+    color: #f0e6d2;
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.5),
+      inset 0 0 18px rgba(10, 200, 185, 0.35),
+      0 10px 30px rgba(10, 200, 185, 0.32);
+    transition: all 180ms ease;
+  }
+
+  .hextech-btn-play::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 38%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(240, 230, 210, 0.32) 50%,
+      transparent 100%
+    );
+    transform: translateX(-140%) skewX(-22deg);
+    pointer-events: none;
+  }
+
+  .hextech-btn-play:hover:not(:disabled) {
+    border-color: #f0e6d2;
+    filter: brightness(1.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      inset 0 0 24px rgba(10, 200, 185, 0.55),
+      0 12px 36px rgba(10, 200, 185, 0.48);
+  }
+
+  .hextech-btn-play:hover:not(:disabled)::after {
+    animation: hextech-shimmer 0.85s ease-out;
+  }
+
+  .hextech-stage-bar {
+    background: linear-gradient(180deg, rgba(11, 24, 46, 0.94) 0%, rgba(6, 13, 26, 0.96) 100%);
+    border: 1px solid rgba(200, 170, 110, 0.55);
+    border-top: 2px solid #c8aa6e;
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.18),
+      0 10px 30px rgba(0, 0, 0, 0.6);
+    clip-path: polygon(
+      0 0,
+      100% 0,
+      calc(100% - 14px) 100%,
+      14px 100%
+    );
+  }
+
+  .hextech-command-tray {
+    background: linear-gradient(180deg, rgba(13, 27, 50, 0.94) 0%, rgba(6, 13, 26, 0.97) 100%);
+    border: 1px solid rgba(200, 170, 110, 0.55);
+    border-bottom: 2px solid #785a28;
+    box-shadow:
+      inset 0 1px 0 rgba(240, 230, 210, 0.2),
+      0 -8px 34px rgba(0, 0, 0, 0.55);
+    clip-path: polygon(
+      14px 0,
+      calc(100% - 14px) 0,
+      100% 14px,
+      100% 100%,
+      0 100%,
+      0 14px
+    );
+  }
+
+  /* Authentic Scalloped Perforated Postage Stamp Card (all 4 edges) */
+  .stamp-perforated {
+    -webkit-mask-image:
+      linear-gradient(#000 0 0),
+      radial-gradient(4.5px at 8px 0, #000 94%, #0000),
+      radial-gradient(4.5px at 8px 100%, #000 94%, #0000),
+      radial-gradient(4.5px at 0 8px, #000 94%, #0000),
+      radial-gradient(4.5px at 100% 8px, #000 94%, #0000);
+    mask-image:
+      linear-gradient(#000 0 0),
+      radial-gradient(4.5px at 8px 0, #000 94%, #0000),
+      radial-gradient(4.5px at 8px 100%, #000 94%, #0000),
+      radial-gradient(4.5px at 0 8px, #000 94%, #0000),
+      radial-gradient(4.5px at 100% 8px, #000 94%, #0000);
+    -webkit-mask-size:
+      100% 100%,
+      16px 10px,
+      16px 10px,
+      10px 16px,
+      10px 16px;
+    mask-size:
+      100% 100%,
+      16px 10px,
+      16px 10px,
+      10px 16px,
+      10px 16px;
+    -webkit-mask-position:
+      0 0,
+      0 0,
+      0 100%,
+      0 0,
+      100% 0;
+    mask-position:
+      0 0,
+      0 0,
+      0 100%,
+      0 0,
+      100% 0;
+    -webkit-mask-repeat:
+      no-repeat,
+      repeat-x,
+      repeat-x,
+      repeat-y,
+      repeat-y;
+    mask-repeat:
+      no-repeat,
+      repeat-x,
+      repeat-x,
+      repeat-y,
+      repeat-y;
+    -webkit-mask-composite: source-out, source-over, source-over, source-over;
+    mask-composite: subtract, add, add, add;
+  }
+
+  /* ── Storybook Artisan / Glimmith Main Lobby Primitives ── */
+  .font-storybook {
+    font-family: var(--font-storybook);
+  }
+
+  .artisan-btn {
+    background: linear-gradient(180deg, #fcf8ef 0%, #f3ead8 100%);
+    border: 2px solid #2b2522;
+    border-radius: 7px 10px 8px 9px / 9px 7px 10px 8px;
+    color: #251f1c;
+    box-shadow:
+      0 3px 0 rgba(43, 37, 34, 0.18),
+      0 8px 18px rgba(43, 37, 34, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease, border-color 180ms ease;
+  }
+
+  .artisan-btn:hover:not(:disabled) {
+    transform: translateY(-1.5px);
+    background: linear-gradient(180deg, #ffffff 0%, #f9f2e3 100%);
+    border-color: #1c1715;
+    box-shadow:
+      0 5px 0 rgba(43, 37, 34, 0.2),
+      0 12px 24px rgba(43, 37, 34, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
+  }
+
+  .artisan-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow:
+      0 1px 0 rgba(43, 37, 34, 0.22),
+      0 4px 10px rgba(43, 37, 34, 0.12);
+  }
+
+  .artisan-btn-primary {
+    background: linear-gradient(180deg, #fffdf7 0%, #f5ecd9 100%);
+    border: 2.5px solid #26201d;
+    border-radius: 9px 11px 8px 10px / 10px 8px 11px 9px;
+    color: #1f1916;
+    box-shadow:
+      0 4px 0 rgba(38, 32, 29, 0.22),
+      0 12px 28px rgba(38, 32, 29, 0.16),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+    transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
+  }
+
+  .artisan-btn-primary:hover:not(:disabled) {
+    transform: translateY(-2px);
+    background: linear-gradient(180deg, #ffffff 0%, #fbf3e0 100%);
+    box-shadow:
+      0 6px 0 rgba(38, 32, 29, 0.24),
+      0 16px 34px rgba(20, 120, 110, 0.22),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.92);
+  }
+
+  .artisan-btn-primary:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .artisan-ribbon {
+    background: linear-gradient(180deg, rgba(252, 248, 238, 0.92) 0%, rgba(242, 234, 217, 0.88) 100%);
+    border: 1.5px solid rgba(43, 37, 34, 0.62);
+    border-radius: 10px 12px 11px 9px / 11px 9px 12px 10px;
+    color: #251f1c;
+    box-shadow:
+      0 3px 0 rgba(43, 37, 34, 0.12),
+      0 14px 32px rgba(38, 30, 22, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(10px);
+  }
+
+  .artisan-seamless-right {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.08) 9%,
+      rgba(0, 0, 0, 0.48) 21%,
+      rgba(0, 0, 0, 0.88) 34%,
+      #000 45%,
+      #000 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.08) 9%,
+      rgba(0, 0, 0, 0.48) 21%,
+      rgba(0, 0, 0, 0.88) 34%,
+      #000 45%,
+      #000 100%
+    );
+  }
+}
+
+@keyframes artisan-breathe {
+  0%,
+  100% {
+    transform: scale(1.02);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+@keyframes artisan-drift {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  50% {
+    transform: translate(4px, -9px) rotate(4deg);
+  }
+}
+
+.animate-artisan-breathe {
+  animation: artisan-breathe 11s ease-in-out infinite;
+}
+
+.animate-artisan-drift {
+  animation: artisan-drift 5.2s ease-in-out infinite;
+}
