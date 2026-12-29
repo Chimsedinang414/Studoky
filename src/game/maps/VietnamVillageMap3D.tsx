@@ -14,6 +14,11 @@ import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
 import DioramaBase3D from './shared/DioramaBase3D'
 import SeasonalWeather3D from './shared/SeasonalWeather3D'
+import {
+  AnimatedLotusPond3D,
+  LayeredBambooClump3D,
+  StylizedGrassAndWildflowers3D,
+} from './shared/NaturalFlora3D'
 import { getOrganicCanopyGeometry } from './geometry/organicGeometries'
 import {
   getFoliageTexture,
@@ -111,65 +116,6 @@ function VillageCommunalHouse({
   )
 }
 
-/** Swaying Vietnamese Green Bamboo Cluster (Lũy Tre Xanh) */
-function BambooGrove({
-  position,
-  scale = 1,
-  seed = 1,
-}: {
-  position: [number, number, number]
-  scale?: number
-  seed?: number
-}) {
-  const groupRef = useRef<Group>(null)
-  const leafTex = useMemo(() => getFoliageTexture('#9ce065', '#5ea641', '#346624'), [])
-  const leafGeom = useMemo(() => getOrganicCanopyGeometry(0.42, seed * 7, 0.18), [seed])
-
-  useFrame(({ clock }) => {
-    if (!groupRef.current) return
-    const t = clock.getElapsedTime()
-    groupRef.current.rotation.z = Math.sin(t * 1.15 + seed) * 0.04
-    groupRef.current.rotation.x = Math.cos(t * 0.9 + seed) * 0.025
-  })
-
-  const stalks = [
-    { x: -0.35, z: -0.2, h: 2.6, tilt: 0.08 },
-    { x: 0.0, z: 0.0, h: 3.1, tilt: -0.06 },
-    { x: 0.38, z: 0.16, h: 2.35, tilt: 0.1 },
-    { x: -0.14, z: 0.34, h: 2.75, tilt: -0.09 },
-    { x: 0.25, z: -0.32, h: 2.5, tilt: 0.05 },
-  ] as const
-
-  return (
-    <group ref={groupRef} position={position} scale={scale}>
-      {stalks.map((s, idx) => (
-        <group key={`stalk-${idx}`} position={[s.x, 0, s.z]} rotation={[s.tilt, idx, s.tilt * 0.7]}>
-          <mesh position={[0, s.h / 2, 0]} castShadow>
-            <cylinderGeometry args={[0.048, 0.068, s.h, 7]} />
-            <meshStandardMaterial color={idx % 2 === 0 ? '#5ea342' : '#74b84d'} roughness={0.72} />
-          </mesh>
-          {/* Bamboo joint rings */}
-          {[0.3, 0.58, 0.84].map((frac, jIdx) => (
-            <mesh key={`joint-${jIdx}`} position={[0, s.h * frac, 0]}>
-              <torusGeometry args={[0.062, 0.014, 6, 10]} />
-              <meshStandardMaterial color="#b4d97c" roughness={0.75} />
-            </mesh>
-          ))}
-          {/* Soft bamboo leaf crown */}
-          <mesh
-            position={[0.1, s.h, 0]}
-            geometry={leafGeom}
-            scale={[1.15, 0.62, 0.95]}
-            castShadow
-          >
-            <meshStandardMaterial map={leafTex} roughness={0.88} metalness={0} />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  )
-}
-
 /** Village Banyan Tree (Cây Đa) with sculpted trunk & layered organic foliage */
 function VillageBanyanTree({
   position,
@@ -231,52 +177,6 @@ function VillageBanyanTree({
         </mesh>
         <mesh geometry={geoms[3]} position={[0.1, 0.15, 0.65]} castShadow>
           <meshStandardMaterial map={leafTex} roughness={0.88} />
-        </mesh>
-      </group>
-    </group>
-  )
-}
-
-/** Floating Pink Lotus & Lily Pads (Ao Sen Hồng) */
-function LotusCluster({ position }: { position: [number, number, number] }) {
-  return (
-    <group position={position}>
-      {/* Green lily pads */}
-      {(
-        [
-          [0, 0, 0.34],
-          [0.44, 0.22, 0.28],
-          [-0.38, 0.26, 0.26],
-        ] as const
-      ).map(([x, z, r], idx) => (
-        <mesh key={`pad-${idx}`} position={[x, 0.02, z]} rotation={[-Math.PI / 2, 0, idx * 1.4]}>
-          <circleGeometry args={[r, 14, 0, Math.PI * 1.86]} />
-          <meshStandardMaterial color={idx === 1 ? '#4ea346' : '#3d8a39'} roughness={0.82} />
-        </mesh>
-      ))}
-      {/* Pink blooming lotus */}
-      <group position={[0.05, 0.08, 0.02]}>
-        {[0, 1, 2, 3, 4, 5].map((i) => {
-          const ang = (i / 6) * Math.PI * 2
-          return (
-            <mesh
-              key={`petal-${i}`}
-              position={[Math.cos(ang) * 0.09, 0.05, Math.sin(ang) * 0.09]}
-              rotation={[Math.sin(ang) * 0.55, ang, -Math.cos(ang) * 0.55]}
-            >
-              <coneGeometry args={[0.065, 0.18, 5]} />
-              <meshStandardMaterial
-                color="#f472b6"
-                emissive="#f472b6"
-                emissiveIntensity={0.22}
-                roughness={0.7}
-              />
-            </mesh>
-          )
-        })}
-        <mesh position={[0, 0.08, 0]}>
-          <sphereGeometry args={[0.055, 8, 8]} />
-          <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.45} />
         </mesh>
       </group>
     </group>
@@ -465,17 +365,23 @@ export default function VietnamVillageMap3D({
       <VillageBanyanTree position={[-5.2, 0.25, -7.8]} scale={1.15} seed={11} />
       <VillageBanyanTree position={[7.4, 0.25, -3.1]} scale={0.95} seed={23} />
 
-      {/* Các lũy tre xanh đung đưa trong gió */}
-      <BambooGrove position={[-7.6, 0.25, -6.5]} scale={1.05} seed={1} />
-      <BambooGrove position={[-8.1, 0.25, 2.2]} scale={0.95} seed={3} />
-      <BambooGrove position={[5.6, 0.25, -7.2]} scale={1.0} seed={5} />
-      <BambooGrove position={[-1.4, 0.25, -8.3]} scale={0.9} seed={7} />
+      {/* Các lũy tre xanh phân tầng lá đung đưa trong gió */}
+      <LayeredBambooClump3D position={[-7.6, 0.25, -6.5]} scale={1.08} seed={1} />
+      <LayeredBambooClump3D position={[-8.1, 0.25, 2.2]} scale={0.98} seed={3} />
+      <LayeredBambooClump3D position={[5.6, 0.25, -7.2]} scale={1.02} seed={5} />
+      <LayeredBambooClump3D position={[-1.4, 0.25, -8.3]} scale={0.92} seed={7} />
 
-      {/* Ao Sen Hồng nở rộ dọc dòng suối chữ U */}
-      <LotusCluster position={[-3.2, 0.08, -6.4]} />
-      <LotusCluster position={[0.6, 0.08, -6.6]} />
-      <LotusCluster position={[-6.4, 0.08, 0.8]} />
-      <LotusCluster position={[6.5, 0.08, 0.4]} />
+      {/* Ao Sen Hồng bập bềnh + gợn sóng nước dọc dòng suối chữ U */}
+      <AnimatedLotusPond3D position={[-3.2, 0.04, -6.65]} seed={1} />
+      <AnimatedLotusPond3D position={[0.6, 0.04, -6.75]} seed={2.4} />
+      <AnimatedLotusPond3D position={[-6.7, 0.04, 0.8]} seed={3.8} />
+      <AnimatedLotusPond3D position={[6.7, 0.04, 0.4]} seed={5.1} />
+
+      {/* Bụi cỏ xanh & hoa dại đồng quê ôm quanh gốc cây đa & bờ suối */}
+      <StylizedGrassAndWildflowers3D position={[-4.5, 0.14, -7.2]} scale={1.0} flowerColor="#fde047" seed={1} />
+      <StylizedGrassAndWildflowers3D position={[7.0, 0.14, -2.5]} scale={0.95} flowerColor="#f472b6" seed={2} />
+      <StylizedGrassAndWildflowers3D position={[-7.5, 0.14, 5.2]} scale={1.05} flowerColor="#fef08a" seed={3} />
+      <StylizedGrassAndWildflowers3D position={[4.8, 0.14, 7.6]} scale={0.9} flowerColor="#fb7185" seed={4} />
 
       {/* 2 Quán Chợ Phiên mái lá có đèn lồng đỏ */}
       <VillageMarketStall position={[-7.7, 0.26, 3.6]} rotationY={Math.PI / 2} />

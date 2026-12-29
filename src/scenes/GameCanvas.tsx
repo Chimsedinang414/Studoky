@@ -15,10 +15,11 @@ import {
   ISO25D_CAM_TARGET,
   ISO25D_VIEW_DIR,
 } from '../game/maps/IllustratedArena25D'
+import { getArenaBackdropUrl } from '../game/maps/layers/mapLayerConfig'
 import { useAppStore } from '../store/useAppStore'
 import { useSudokuStore } from '../store/useSudokuStore'
 import { SEASONAL_PALETTES } from '../game/maps/mapTypes'
-import { MAP_CATALOG, type CameraMode, type MapId, type RenderStyle } from '../types/gameFlow'
+import type { CameraMode, MapId, RenderStyle } from '../types/gameFlow'
 
 const ISO25D_BASE_POS: readonly [number, number, number] = [
   ISO25D_CAM_TARGET[0] + ISO25D_VIEW_DIR.x * ISO25D_CAM_DISTANCE,
@@ -170,7 +171,7 @@ function SceneReadyNotifier({
     }
     img.onload = markLoaded
     img.onerror = markLoaded
-    img.src = MAP_CATALOG[mapId].previewImage
+    img.src = getArenaBackdropUrl(mapId)
     if (img.complete) {
       imageLoadedRef.current = true
     }

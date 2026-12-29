@@ -10,6 +10,7 @@
 import { useMemo } from 'react'
 import DioramaBase3D from './shared/DioramaBase3D'
 import SeasonalWeather3D from './shared/SeasonalWeather3D'
+import { StylizedGrassAndWildflowers3D } from './shared/NaturalFlora3D'
 import { getFoliageTexture } from './textures/stylizedTextures'
 
 export interface MiniatureGardenMap3DProps {
@@ -163,6 +164,11 @@ export default function MiniatureGardenMap3D({
       <CloverGrassTuft position={[7.8, 0.22, -1.2]} scale={1.1} />
       <CloverGrassTuft position={[-4.5, 0.22, -8.4]} scale={1.0} />
       <CloverGrassTuft position={[2.8, 0.22, -8.2]} scale={0.95} />
+
+      {/* Bụi cỏ hoa dại mềm mại đung đưa quanh tách trà & nấm đỏ */}
+      <StylizedGrassAndWildflowers3D position={[-7.6, 0.16, 4.4]} scale={1.4} flowerColor="#f472b6" seed={1} />
+      <StylizedGrassAndWildflowers3D position={[6.9, 0.16, -2.8]} scale={1.35} flowerColor="#fde047" seed={2} />
+      <StylizedGrassAndWildflowers3D position={[-0.6, 0.16, -8.0]} scale={1.3} flowerColor="#c084fc" seed={3} />
     </group>
   )
 }

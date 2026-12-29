@@ -8,6 +8,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { playSoundEffect } from '../../services/soundService'
 import { AVATAR_OPTIONS, MAP_LIST, type AvatarId, type MapMetadata } from '../../types/gameFlow'
 import { AvatarIcon, MapIcon } from '../ui/GameIcons'
 
@@ -119,6 +120,7 @@ export function AuthScreen() {
   const login = useAppStore((s) => s.login)
   const register = useAppStore((s) => s.register)
   const loginAsGuest = useAppStore((s) => s.loginAsGuest)
+  const settings = useAppStore((s) => s.settings)
   const authError = useAppStore((s) => s.authError)
   const clearAuthError = useAppStore((s) => s.clearAuthError)
 
@@ -131,8 +133,16 @@ export function AuthScreen() {
 
   const handleModeSwitch = (nextMode: AuthMode) => {
     if (nextMode === mode) return
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     setMode(nextMode)
     if (authError) clearAuthError()
+  }
+
+  const handleAvatarSelect = (nextAvatar: AvatarId) => {
+    if (nextAvatar !== avatarId) {
+      playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+    }
+    setAvatarId(nextAvatar)
   }
 
   const handleFieldChange = (setter: (value: string) => void, value: string) => {
@@ -340,7 +350,7 @@ export function AuthScreen() {
               </div>
 
               {mode === 'register' && (
-                <AvatarSelector selectedAvatar={avatarId} onSelect={setAvatarId} />
+                <AvatarSelector selectedAvatar={avatarId} onSelect={handleAvatarSelect} />
               )}
 
               {authError && (

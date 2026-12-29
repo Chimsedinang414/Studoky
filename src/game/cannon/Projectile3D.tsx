@@ -6,11 +6,13 @@
  * parabolic curve previewed by `Cannon3D`.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Vector3 } from 'three'
 import { useFrame } from '@react-three/fiber'
 import { useSudokuStore } from '../../store/useSudokuStore'
 import { useAppStore } from '../../store/useAppStore'
+import { getCachedSettings } from '../../services/settingsService'
+import { playSoundEffect } from '../../services/soundService'
 import { gridToWorld } from '../board/boardConfig'
 import { SEASONAL_PALETTES } from '../maps/mapTypes'
 import {
@@ -39,6 +41,7 @@ export default function Projectile3D() {
   const [progress, setProgress] = useState(0)
   const [currentPos, setCurrentPos] = useState(() => new Vector3())
   const [trail, setTrail] = useState<Vector3[]>([])
+  const hasPlayedFallWhistleRef = useRef(false)
 
   const currentNum = selectedNumber || 1
   const ballColor = BALL_COLORS[(currentNum - 1 + 9) % 9]
@@ -49,6 +52,7 @@ export default function Projectile3D() {
       const targetVec = new Vector3(tx, ty, tz)
       const { mouthPos } = computeCannonAim(targetVec)
 
+      hasPlayedFallWhistleRef.current = false
       setTargetPos(targetVec)
       setStartPos(mouthPos)
       setProgress(0)
@@ -64,6 +68,13 @@ export default function Projectile3D() {
     const dist = Math.max(0.5, startPos.distanceTo(targetPos))
     const timeToHit = dist / PROJECTILE_SPEED
     const newProgress = progress + delta / timeToHit
+
+    // Trigger descending parabolic mortar whistle once as the shell crests apex and dives down
+    if (newProgress >= 0.52 && !hasPlayedFallWhistleRef.current) {
+      hasPlayedFallWhistleRef.current = true
+      const { sfxEnabled, sfxVolume } = getCachedSettings()
+      playSoundEffect('cannonWhistleFall', sfxEnabled, sfxVolume)
+    }
 
     if (newProgress >= 1) {
       setIsActive(false)

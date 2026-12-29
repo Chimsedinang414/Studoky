@@ -14,6 +14,7 @@ import { useFrame } from '@react-three/fiber'
 import type { Group } from 'three'
 import DioramaBase3D from './shared/DioramaBase3D'
 import SeasonalWeather3D from './shared/SeasonalWeather3D'
+import { SwayingSeaKelp3D } from './shared/NaturalFlora3D'
 import { getPlushGradientTexture, getWoodTextures } from './textures/stylizedTextures'
 
 export interface OceanDepthsMap3DProps {
@@ -95,34 +96,6 @@ function CoralReefCluster({
             emissiveIntensity={0.14}
             roughness={0.78}
           />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-/** Swaying Underwater Kelp Seaweed Ribbons */
-function KelpCluster({
-  position,
-  seed = 1,
-}: {
-  position: [number, number, number]
-  seed?: number
-}) {
-  const ref = useRef<Group>(null)
-  useFrame(({ clock }) => {
-    if (!ref.current) return
-    const t = clock.getElapsedTime()
-    ref.current.rotation.z = Math.sin(t * 1.4 + seed) * 0.12
-    ref.current.rotation.x = Math.cos(t * 1.1 + seed) * 0.08
-  })
-
-  return (
-    <group ref={ref} position={position}>
-      {([-0.18, 0.04, 0.2] as const).map((x, idx) => (
-        <mesh key={`kelp-${idx}`} position={[x, 0.75 + idx * 0.12, idx * 0.08]}>
-          <capsuleGeometry args={[0.065, 1.35 + idx * 0.2, 4, 8]} />
-          <meshStandardMaterial color={idx === 1 ? '#2d8a68' : '#1f6f5c'} roughness={0.85} />
         </mesh>
       ))}
     </group>
@@ -252,10 +225,11 @@ export default function OceanDepthsMap3D({
       <CoralReefCluster position={[1.5, 0.22, -7.8]} color="#ec4899" scale={1.05} />
       <CoralReefCluster position={[-3.2, 0.22, 7.6]} color="#f472b6" scale={0.9} />
 
-      {/* Cụm rong biển đung đưa theo dòng hải lưu */}
-      <KelpCluster position={[-8.1, 0.2, -0.5]} seed={1} />
-      <KelpCluster position={[7.8, 0.2, -4.5]} seed={3} />
-      <KelpCluster position={[-2.2, 0.2, -8.2]} seed={5} />
+      {/* Cụm rong biển lá mềm uốn lượn theo dòng hải lưu */}
+      <SwayingSeaKelp3D position={[-8.1, 0.2, -0.5]} seed={1} />
+      <SwayingSeaKelp3D position={[7.8, 0.2, -4.5]} seed={3} />
+      <SwayingSeaKelp3D position={[-2.2, 0.2, -8.2]} seed={5} />
+      <SwayingSeaKelp3D position={[5.8, 0.2, -7.6]} seed={7} />
 
       {/* Rương châu báu đáy biển */}
       <SunkenTreasureChest position={[3.2, 0.25, 7.2]} />

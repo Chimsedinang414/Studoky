@@ -17,6 +17,7 @@ import type { Group, Mesh } from 'three'
 import { useFrame } from '@react-three/fiber'
 import DioramaBase3D from './shared/DioramaBase3D'
 import SeasonalWeather3D from './shared/SeasonalWeather3D'
+import { StylizedGrassAndWildflowers3D } from './shared/NaturalFlora3D'
 import { BabySpringDragon, SpringFluffyRam } from './shared/ChibiMascots3D'
 import type { SeasonalMapProps } from './WinterAuroraMap3D'
 import {
@@ -871,6 +872,12 @@ export default function SpringSanctuaryMap3D({
       {/* Ornate Wooden Treasure Chest & Rustic Wooden Fence */}
       <SpringTreasureChest position={[2.2, 0, 7.8]} rotationY={-0.35} />
       <SpringFence position={[-3.25, 0, 7.92]} rotationY={0.12} />
+
+      {/* Swaying Wildflower & Meadow Grass Tufts along Stream Banks */}
+      <StylizedGrassAndWildflowers3D position={[-7.6, 0.02, 2.2]} scale={1.0} flowerColor="#f9a8d4" seed={1} />
+      <StylizedGrassAndWildflowers3D position={[7.4, 0.02, -3.2]} scale={0.95} flowerColor="#fde047" seed={2} />
+      <StylizedGrassAndWildflowers3D position={[-2.6, 0.02, -7.8]} scale={1.05} flowerColor="#d8b4fe" seed={3} />
+      <StylizedGrassAndWildflowers3D position={[4.5, 0.02, 8.2]} scale={0.92} flowerColor="#67e8f9" seed={4} />
 
       {/* Stepping Stones along Front-Left Strolling Path */}
       {pathStones.map(([sx, sz, r, rot], idx) => (

@@ -3,13 +3,14 @@
  * harmonized with "The Artisan of Glimmith" hand-inked ivory aesthetic.
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Check,
   Crosshair,
   Music,
   RotateCcw,
   Settings,
+  SkipForward,
   SlidersHorizontal,
   Volume2,
   VolumeX,
@@ -17,9 +18,12 @@ import {
   X,
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { useSudokuStore } from '../../store/useSudokuStore'
 import {
-  BGM_THEMES,
+  cycleNextBgmTrack,
+  getActiveBgmTrackInfo,
   playSoundEffect,
+  previewAmbienceTheme,
   previewBgmTheme,
   resolveBgmThemeForContext,
 } from '../../services/soundService'
@@ -166,13 +170,39 @@ export function SettingsModal() {
   const updateSettings = useAppStore((s) => s.updateSettings)
   const applyGraphicsQuality = useAppStore((s) => s.applyGraphicsQuality)
   const resetSettings = useAppStore((s) => s.resetSettings)
+  const isTimeCritical = useSudokuStore(
+    (s) =>
+      !s.isWon &&
+      !s.isLost &&
+      s.timeLimitSeconds !== null &&
+      s.timeLimitSeconds - s.elapsedSeconds <= 60,
+  )
+  const [, setTrackRevision] = useState(0)
 
   if (!isSettingsOpen) return null
 
   const activeThemeId = resolveBgmThemeForContext(screen, selectedMap)
-  const activeThemeLabel = BGM_THEMES[activeThemeId].label
+  const activeTrackInfo = getActiveBgmTrackInfo(
+    activeThemeId,
+    screen === 'game' && isTimeCritical,
+  )
   const isAnyAudioEnabled =
     settings.bgmEnabled || settings.ambienceEnabled || settings.sfxEnabled
+
+  const playUiClick = () => {
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+  }
+
+  const updateToggleSetting = (patch: Partial<typeof settings>) => {
+    playUiClick()
+    updateSettings(patch)
+  }
+
+  const handleCycleTrack = () => {
+    playUiClick()
+    cycleNextBgmTrack(activeThemeId)
+    setTrackRevision((rev) => rev + 1)
+  }
 
   return (
     <div
@@ -224,7 +254,7 @@ export function SettingsModal() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => updateSettings({ renderStyle: 'illustrated25d' })}
+                onClick={() => updateToggleSetting({ renderStyle: 'illustrated25d' })}
                 className={`rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
                   settings.renderStyle === 'illustrated25d'
                     ? 'border-[#251f1c] bg-[#251f1c] text-[#faf5ea] shadow-[0_3px_0_rgba(37,31,28,0.2)]'
@@ -242,7 +272,7 @@ export function SettingsModal() {
               </button>
               <button
                 type="button"
-                onClick={() => updateSettings({ renderStyle: 'diorama3d' })}
+                onClick={() => updateToggleSetting({ renderStyle: 'diorama3d' })}
                 className={`rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
                   settings.renderStyle === 'diorama3d'
                     ? 'border-[#251f1c] bg-[#251f1c] text-[#faf5ea] shadow-[0_3px_0_rgba(37,31,28,0.2)]'
@@ -293,19 +323,19 @@ export function SettingsModal() {
                 label="Hiệu ứng Phát sáng & Hậu kỳ (Bloom)"
                 description="Tạo hào quang cho cổng Portal, lửa đuốc và vòng cổ ngữ"
                 checked={settings.enablePostProcessing}
-                onChange={(val) => updateSettings({ enablePostProcessing: val })}
+                onChange={(val) => updateToggleSetting({ enablePostProcessing: val })}
               />
               <SettingToggleRow
                 label="Hiệu ứng Thời tiết"
                 description="Tuyết rơi, cực quang, đom đóm phép và lá phong bay"
                 checked={settings.enableWeatherParticles}
-                onChange={(val) => updateSettings({ enableWeatherParticles: val })}
+                onChange={(val) => updateToggleSetting({ enableWeatherParticles: val })}
               />
               <SettingToggleRow
                 label="Đổ bóng mềm (Soft Shadows)"
                 description="Làm mượt viền bóng cây, cổng đá và pháo (chế độ 3D)"
                 checked={settings.enableSoftShadows}
-                onChange={(val) => updateSettings({ enableSoftShadows: val })}
+                onChange={(val) => updateToggleSetting({ enableSoftShadows: val })}
               />
             </div>
           </section>
@@ -320,19 +350,19 @@ export function SettingsModal() {
               label="Đường ngắm Parabol"
               description="Hiển thị quỹ đạo đạn bay từ nòng pháo tới ô đang rê chuột"
               checked={settings.showTrajectory}
-              onChange={(val) => updateSettings({ showTrajectory: val })}
+              onChange={(val) => updateToggleSetting({ showTrajectory: val })}
             />
             <SettingToggleRow
               label="Tô sáng Hàng / Cột / Vùng 3×3"
               description="Giúp đọc lưới Sudoku nhanh hơn ở góc nhìn Isometric 45°"
               checked={settings.highlightPeers}
-              onChange={(val) => updateSettings({ highlightPeers: val })}
+              onChange={(val) => updateToggleSetting({ highlightPeers: val })}
             />
             <SettingToggleRow
               label="Rung Camera khi khai hỏa"
               description="Tạo cảm giác giật mạnh mỗi khi pháo bắn đạn cổ ngữ"
               checked={settings.enableCameraShake}
-              onChange={(val) => updateSettings({ enableCameraShake: val })}
+              onChange={(val) => updateToggleSetting({ enableCameraShake: val })}
             />
           </section>
 
@@ -347,19 +377,36 @@ export function SettingsModal() {
                 )}
                 <span>Âm Thanh & Nhạc Nền (3 Kênh)</span>
               </h3>
-              <span className="rounded-full border border-[#2b2522]/20 bg-[#fffdf8] px-2.5 py-0.5 text-[10px] font-bold text-[#1f6f65]">
-                Đang phát: {activeThemeLabel}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full border border-[#2b2522]/20 bg-[#fffdf8] px-2.5 py-0.5 text-[10px] font-bold text-[#1f6f65]">
+                  Đang phát: {activeTrackInfo.title}
+                  {activeTrackInfo.trackCount > 1
+                    ? ` (${activeTrackInfo.trackIndex + 1}/${activeTrackInfo.trackCount})`
+                    : ''}
+                </span>
+                {activeTrackInfo.trackCount > 1 && !activeTrackInfo.isTimeAttack && (
+                  <button
+                    type="button"
+                    disabled={!settings.bgmEnabled}
+                    onClick={handleCycleTrack}
+                    title="Chuyển sang bản nhạc tiếp theo của hòn đảo này"
+                    className="artisan-btn inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-extrabold disabled:opacity-40"
+                  >
+                    <SkipForward className="h-2.5 w-2.5 text-[#1f6f65]" strokeWidth={2.5} />
+                    <span>Đổi bài</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <AudioChannelCard
               icon={<Music className="h-3.5 w-3.5" strokeWidth={2.4} />}
               label="Nhạc Nền (BGM)"
-              description="Giai điệu dịu êm tự chuyển đổi theo Sảnh Chính và 11 thế giới đảo"
+              description={`${activeTrackInfo.title} — ${activeTrackInfo.author} (${activeTrackInfo.license})`}
               enabled={settings.bgmEnabled}
               volume={settings.bgmVolume}
               ariaLabel="Âm lượng nhạc nền"
-              onToggle={(val) => updateSettings({ bgmEnabled: val })}
+              onToggle={(val) => updateToggleSetting({ bgmEnabled: val })}
               onVolumeChange={(val) => updateSettings({ bgmVolume: val })}
               onPreview={() => previewBgmTheme(activeThemeId, settings.bgmVolume)}
             />
@@ -367,25 +414,34 @@ export function SettingsModal() {
             <AudioChannelCard
               icon={<Wind className="h-3.5 w-3.5" strokeWidth={2.4} />}
               label="Âm Thanh Môi Trường (Ambience)"
-              description="Gió mây, suối tre, bong bóng biển, tiếng đồng hồ cơ khí nền dịu nhẹ"
+              description="Gió mây, suối tre, bong bóng biển, lửa trại & tiếng đồng hồ cơ khí"
               enabled={settings.ambienceEnabled}
               volume={settings.ambienceVolume}
               ariaLabel="Âm lượng môi trường"
-              onToggle={(val) => updateSettings({ ambienceEnabled: val })}
+              onToggle={(val) => updateToggleSetting({ ambienceEnabled: val })}
               onVolumeChange={(val) => updateSettings({ ambienceVolume: val })}
+              onPreview={() =>
+                previewAmbienceTheme(activeThemeId, selectedMap, settings.ambienceVolume)
+              }
             />
 
             <AudioChannelCard
               icon={<Volume2 className="h-3.5 w-3.5" strokeWidth={2.4} />}
-              label="Hiệu Ứng Tương Tác (SFX)"
-              description="Khai hỏa pháo, combo cổ ngữ tăng tông, xóa ô, đóng dấu tem & chiến thắng"
+              label="Hiệu Ứng Tương Tác & Súng Cối (SFX)"
+              description="Xoay pháo, ngắm khóa mục tiêu, nạp đạn, khai hỏa vòng cung, combo cổ ngữ & đóng dấu tem"
               enabled={settings.sfxEnabled}
               volume={settings.sfxVolume}
               ariaLabel="Âm lượng hiệu ứng"
-              onToggle={(val) => updateSettings({ sfxEnabled: val })}
+              onToggle={(val) => updateToggleSetting({ sfxEnabled: val })}
               onVolumeChange={(val) => updateSettings({ sfxVolume: val })}
-              onPreview={() => playSoundEffect('stampClaim', true, settings.sfxVolume)}
+              onPreview={() => playSoundEffect('fire', true, settings.sfxVolume)}
             />
+
+            <p className="rounded-lg border border-[#2b2522]/15 bg-[#f4ead7]/60 px-3 py-2 text-[10px] leading-relaxed text-[#5e5147]">
+              <strong className="text-[#251f1c]">Bản quyền âm thanh:</strong> Nhạc nền bởi Kevin
+              MacLeod (incompetech.com — CC BY 4.0), OpenGameArt (CC BY 3.0), Freesound (CC0 / CC
+              BY 4.0) &amp; hiệu ứng bởi Mixkit Free Sound Effects License.
+            </p>
           </section>
         </div>
 

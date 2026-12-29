@@ -105,6 +105,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   login: async (username, password) => {
     const result = await loginUser(username, password)
     if (result.ok) {
+      const { settings } = get()
+      playSoundEffect('uiOpen', settings.sfxEnabled, settings.sfxVolume)
       set({
         currentUser: result.user,
         collectedStamps: loadUserCollection(result.user.id),
@@ -121,6 +123,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   register: async (input) => {
     const result = await registerUser(input)
     if (result.ok) {
+      const { settings } = get()
+      playSoundEffect('uiOpen', settings.sfxEnabled, settings.sfxVolume)
       set({
         currentUser: result.user,
         collectedStamps: loadUserCollection(result.user.id),
@@ -135,6 +139,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   loginAsGuest: (displayName, avatarId) => {
+    const { settings } = get()
+    playSoundEffect('uiOpen', settings.sfxEnabled, settings.sfxVolume)
     const guestUser = loginGuestUser(displayName, avatarId)
     set({
       currentUser: guestUser,
@@ -145,6 +151,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   logout: () => {
+    const { settings } = get()
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     logoutUser()
     set({
       currentUser: null,
@@ -184,12 +192,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ selectedMode: mode })
   },
 
-  setCameraMode: (mode) => set({ cameraMode: mode }),
+  setCameraMode: (mode) => {
+    const { cameraMode, settings } = get()
+    if (mode !== cameraMode) {
+      playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+    }
+    set({ cameraMode: mode })
+  },
 
-  toggleCameraMode: () =>
+  toggleCameraMode: () => {
+    const { settings } = get()
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     set((state) => ({
       cameraMode: state.cameraMode === 'isometric' ? 'classic' : 'isometric',
-    })),
+    }))
+  },
 
   updateSettings: (patch) =>
     set((state) => {
@@ -198,7 +215,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       return { settings: nextSettings }
     }),
 
-  applyGraphicsQuality: (quality) =>
+  applyGraphicsQuality: (quality) => {
+    const { settings } = get()
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     set((state) => {
       const nextSettings: GameSettings = {
         ...state.settings,
@@ -206,11 +225,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       saveGameSettings(nextSettings)
       return { settings: nextSettings }
-    }),
+    })
+  },
 
   resetSettings: () => {
     const defaults = { ...DEFAULT_GAME_SETTINGS }
     saveGameSettings(defaults)
+    playSoundEffect('uiClick', defaults.sfxEnabled, defaults.sfxVolume)
     set({ settings: defaults })
   },
 
@@ -218,6 +239,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { isSettingsOpen, settings } = get()
     if (isOpen && !isSettingsOpen) {
       playSoundEffect('uiOpen', settings.sfxEnabled, settings.sfxVolume)
+    } else if (!isOpen && isSettingsOpen) {
+      playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     }
     set({ isSettingsOpen: isOpen })
   },
@@ -226,6 +249,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { isVaultOpen, settings } = get()
     if (isOpen && !isVaultOpen) {
       playSoundEffect('uiOpen', settings.sfxEnabled, settings.sfxVolume)
+    } else if (!isOpen && isVaultOpen) {
+      playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     }
     set({ isVaultOpen: isOpen })
   },
@@ -272,14 +297,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
   },
 
-  returnToLobby: () =>
+  returnToLobby: () => {
+    const { settings } = get()
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     set({
       screen: 'lobby',
       isSettingsOpen: false,
       isVaultOpen: false,
       pendingReward: null,
       lastClaimedReward: null,
-    }),
+    })
+  },
 
   recordMatchResult: (won, elapsedSeconds) => {
     const { currentUser, selectedDifficulty } = get()

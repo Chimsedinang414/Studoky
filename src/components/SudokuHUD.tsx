@@ -333,6 +333,7 @@ export function SudokuHUD() {
   }
 
   const handleNewPuzzleClick = () => {
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     clearVictoryRewards()
     initBoard()
   }
@@ -464,11 +465,12 @@ export function SudokuHUD() {
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
               updateSettings({
                 renderStyle: renderStyle === 'illustrated25d' ? 'diorama3d' : 'illustrated25d',
               })
-            }
+            }}
             title="Chuyển nhanh giữa 2.5D Minh Họa Sắc Nét và 3D Diorama"
             className="artisan-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-extrabold"
           >
@@ -563,7 +565,10 @@ export function SudokuHUD() {
             {isRewardReady && isInspectingIsland && (
               <button
                 type="button"
-                onClick={() => setIsInspectingIsland(false)}
+                onClick={() => {
+                  playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+                  setIsInspectingIsland(false)
+                }}
                 className="artisan-btn-primary ml-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold"
               >
                 <Trophy className="h-3.5 w-3.5 text-[#b45309]" />
@@ -728,7 +733,10 @@ export function SudokuHUD() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsInspectingIsland(true)}
+                  onClick={() => {
+                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+                    setIsInspectingIsland(true)
+                  }}
                   className="artisan-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold sm:text-sm"
                 >
                   <Eye className="h-4 w-4 text-[#9a5b13]" strokeWidth={2.4} />

@@ -16,35 +16,41 @@ import {
   AdditiveBlending,
   CanvasTexture,
   Color,
+  DataTexture,
   DoubleSide,
   Group,
-  InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
-  Object3D,
+  NoColorSpace,
   Quaternion,
   SRGBColorSpace,
   ShaderMaterial,
-  Shape,
-  ShapeGeometry,
   Texture,
   TextureLoader,
   Vector2,
   Vector3,
 } from 'three'
 import { useFrame } from '@react-three/fiber'
-import { MAP_CATALOG, type MapId } from '../../types/gameFlow'
-import { CANNON_MOUNT_POS, SEASONAL_PALETTES } from './mapTypes'
+import type { MapId } from '../../types/gameFlow'
+import { CANNON_MOUNT_POS } from './mapTypes'
 import {
-  createFlameShaderMaterial,
+  createFlameBillboardShaderMaterial,
   createPortalShaderMaterial,
   updateShaderTime,
 } from './shaders/mapShaders'
 import { useAppStore } from '../../store/useAppStore'
 import { useSudokuStore } from '../../store/useSudokuStore'
-import LivingWorldActors25D from './LivingWorldActors25D'
+import LayeredSpriteActors25D from './layers/LayeredSpriteActors25D'
+import {
+  BrazierEmbers25D,
+  CanopyFoliageLife25D,
+  LivingNatureAtmosphere25D,
+  WaterfallSpray25D,
+} from './layers/NatureVFX25D'
+import { MAP_LAYER_SETS, getArenaBackdropUrl } from './layers/mapLayerConfig'
+import type { ArtFrame } from './layers/spriteMotion'
 
 /** Exact 30° elevation, 45° azimuth unit basis matching 2:1 isometric concept art */
 export const ISO25D_VIEW_DIR = new Vector3(0.6123724, 0.5, 0.6123724).normalize()
@@ -467,6 +473,29 @@ function getCachedMapTexture(url: string): Texture {
   return tex
 }
 
+/** Water masks hold data (not colour), so they must stay in linear / no colour space. */
+function getCachedMaskTexture(url: string): Texture {
+  const existing = mapTextureCache.get(url)
+  if (existing) return existing
+  const tex = sharedLoader.load(url)
+  tex.colorSpace = NoColorSpace
+  tex.minFilter = LinearFilter
+  tex.magFilter = LinearFilter
+  tex.generateMipmaps = false
+  tex.needsUpdate = true
+  mapTextureCache.set(url, tex)
+  return tex
+}
+
+let cachedEmptyMaskTexture: DataTexture | null = null
+/** 1×1 black mask used by maps that have no water mask (shader effect becomes a no-op). */
+function getEmptyMaskTexture(): DataTexture {
+  if (cachedEmptyMaskTexture) return cachedEmptyMaskTexture
+  cachedEmptyMaskTexture = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+  cachedEmptyMaskTexture.needsUpdate = true
+  return cachedEmptyMaskTexture
+}
+
 let cachedGlowSpriteTexture: CanvasTexture | null = null
 function getSoftGlowSpriteTexture(): CanvasTexture {
   if (cachedGlowSpriteTexture) return cachedGlowSpriteTexture
@@ -511,23 +540,26 @@ function getGroundShadowTexture(): CanvasTexture {
   return tex
 }
 
-function seededRand(seed: number): number {
-  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
-  return x - Math.floor(x)
-}
-
 /**
  * Single-Pass OPAQUE Crisp Backdrop Shader (transparent: false, depthWrite: false, depthTest: false).
- * Keeps the 2K illustrated island 100% rock-steady and distortion-free (zero UV wobble or eye-strain),
- * while seamlessly feathering the outer margin into the exact pixel-matched seasonal sky gradient.
+ * Keeps the 2K illustrated island 100% rock-steady and distortion-free outside the liquid mask,
+ * while rendering sunlit caustic shimmer, flowing stream currents, and foaming waterfall cascades
+ * strictly inside `uWaterMask` (R = ponds/streams, G = waterfalls).
  */
 function createOpaqueArenaBackdropMaterial(
   texture: Texture,
   landmarks: Map25DLandmarks,
+  waterMask: Texture | null,
+  liquidTint = '#ffffff',
+  liquidSpeed = 1,
 ): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
       uMap: { value: texture },
+      uWaterMask: { value: waterMask ?? getEmptyMaskTexture() },
+      uWaterStrength: { value: waterMask ? 1 : 0 },
+      uLiquidTint: { value: new Color(liquidTint) },
+      uLiquidSpeed: { value: liquidSpeed },
       uTime: { value: 0 },
       uTexelSize: { value: new Vector2(1 / landmarks.texelW, 1 / landmarks.texelH) },
       uSharpness: { value: 0.28 },
@@ -547,6 +579,11 @@ function createOpaqueArenaBackdropMaterial(
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
+      uniform sampler2D uWaterMask;
+      uniform float uWaterStrength;
+      uniform vec3 uLiquidTint;
+      uniform float uLiquidSpeed;
+      uniform float uTime;
       uniform vec2 uTexelSize;
       uniform float uSharpness;
       uniform vec2 uArtScale;
@@ -554,6 +591,16 @@ function createOpaqueArenaBackdropMaterial(
       uniform vec3 uSkyMid;
       uniform vec3 uSkyBottom;
       varying vec2 vUv;
+
+      // Fast smooth cellular caustic interference for crisp sparkling streams & ponds
+      float causticPattern(vec2 p, float t) {
+        vec2 a = vec2(
+          sin(p.x * 1.15 + t * 0.95) + cos(p.y * 1.45 - t * 0.72),
+          cos(p.x * 1.35 - t * 0.84) + sin(p.y * 1.1 + t * 1.05)
+        );
+        float ridge = 1.0 - abs(sin(a.x * 1.65) * cos(a.y * 1.65));
+        return pow(clamp(ridge, 0.0, 1.0), 4.5);
+      }
 
       void main() {
         vec3 skyCol = vUv.y > 0.5
@@ -563,14 +610,43 @@ function createOpaqueArenaBackdropMaterial(
         vec2 artUv = (vUv - 0.5) * uArtScale + 0.5;
         vec2 clampedUv = clamp(artUv, vec2(0.002), vec2(0.998));
 
-        // Rock-steady 2K sample + subtle 4-tap unsharp mask (zero UV warp or headache wobble)
-        vec3 center = texture2D(uMap, clampedUv).rgb;
-        vec3 n = texture2D(uMap, clamp(clampedUv + vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
-        vec3 s = texture2D(uMap, clamp(clampedUv - vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
-        vec3 e = texture2D(uMap, clamp(clampedUv + vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
-        vec3 w = texture2D(uMap, clamp(clampedUv - vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
+        // Liquid mask (R = still water/stream/lava/chocolate, G = waterfall/fall).
+        // Outside the mask stays 100% rock-steady; inside moves by <= 1.25 texels so edges stay crisp.
+        float lt = uTime * uLiquidSpeed;
+        vec2 water = texture2D(uWaterMask, clampedUv).rg * uWaterStrength;
+        vec2 ripple = vec2(
+          sin(clampedUv.y * 165.0 + clampedUv.x * 45.0 + lt * 1.85),
+          cos(clampedUv.x * 135.0 - clampedUv.y * 38.0 + lt * 1.45)
+        ) * uTexelSize * 1.15 * water.r;
+        float flowWave = sin(clampedUv.y * 95.0 - lt * 6.8 + sin(clampedUv.x * 360.0) * 2.2);
+        vec2 fall = vec2(flowWave * 0.85, -0.45 * (0.5 + 0.5 * flowWave)) * uTexelSize * water.g;
+        vec2 sampleUv = clampedUv + ripple + fall;
+
+        // Rock-steady 2K sample + subtle 4-tap unsharp mask
+        vec3 center = texture2D(uMap, sampleUv).rgb;
+        vec3 n = texture2D(uMap, clamp(sampleUv + vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
+        vec3 s = texture2D(uMap, clamp(sampleUv - vec2(0.0, uTexelSize.y), 0.0, 1.0)).rgb;
+        vec3 e = texture2D(uMap, clamp(sampleUv + vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 w = texture2D(uMap, clamp(sampleUv - vec2(uTexelSize.x, 0.0), 0.0, 1.0)).rgb;
         vec3 blur = (n + s + e + w) * 0.25;
         vec3 sharpened = clamp(center + (center - blur) * uSharpness, 0.0, 1.0);
+
+        // Dual-layer sunlit caustic web + sparkling specular diamond glints on ponds/streams (R)
+        float cWeb = causticPattern(clampedUv * vec2(85.0, 62.0), lt * 1.1)
+                   + causticPattern(clampedUv * vec2(130.0, 96.0) + vec2(4.2, 1.7), -lt * 0.85) * 0.55;
+        float caustic = cWeb * water.r * 0.14;
+        float glint = pow(max(0.0,
+          sin(clampedUv.x * 235.0 + clampedUv.y * 165.0 + lt * 1.55) *
+          cos(clampedUv.y * 275.0 - clampedUv.x * 110.0 - lt * 1.25)), 10.0) * water.r * 0.28;
+
+        // Multi-stream aerated whitewater ribbons & sparkling foam rushing down waterfalls (G)
+        float streakA = smoothstep(0.45, 0.96,
+          sin(clampedUv.y * 115.0 - lt * 7.8 + sin(clampedUv.x * 460.0) * 2.8));
+        float streakB = smoothstep(0.55, 0.98,
+          sin(clampedUv.y * 185.0 - lt * 10.5 + cos(clampedUv.x * 680.0 + 1.4) * 2.4));
+        float cascade = (streakA * 0.16 + streakB * 0.14) * water.g;
+
+        sharpened = clamp(sharpened + uLiquidTint * (caustic + glint + cascade), 0.0, 1.0);
 
         float edgeX = smoothstep(0.0, 0.065, artUv.x) * smoothstep(1.0, 0.935, artUv.x);
         float edgeY = smoothstep(0.0, 0.065, artUv.y) * smoothstep(1.0, 0.935, artUv.y);
@@ -586,35 +662,19 @@ function createOpaqueArenaBackdropMaterial(
   })
 }
 
-function createLeafShapeGeometry(): ShapeGeometry {
-  const shape = new Shape()
-  shape.moveTo(0, -0.15)
-  shape.lineTo(0.04, -0.05)
-  shape.lineTo(0.14, -0.07)
-  shape.lineTo(0.09, 0.01)
-  shape.lineTo(0.16, 0.08)
-  shape.lineTo(0.05, 0.09)
-  shape.lineTo(0.0, 0.19)
-  shape.lineTo(-0.05, 0.09)
-  shape.lineTo(-0.16, 0.08)
-  shape.lineTo(-0.09, 0.01)
-  shape.lineTo(-0.14, -0.07)
-  shape.lineTo(-0.04, -0.05)
-  shape.closePath()
-  return new ShapeGeometry(shape)
-}
-
 /**
- * Unified Backdrop + Pixel-Locked Landmark Effects (Portal Swirl, 4 Brazier Flames, Waterfall Mist).
- * Because every landmark sits in the backdrop plane's own coordinate space, nothing ever drifts or
- * double-overlaps under parallax!
+ * Unified Backdrop + Pixel-Locked Landmark Effects:
+ * Swirling Portal Vortex, Organic Teardrop Brazier Flames + Warm Halos + Rising Embers,
+ * Themed Waterfall Mist + Splash Droplets, and Localized Tree Canopy Dapple & Leaf-Shedding.
  */
 function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
   const landmarks = LANDMARKS_BY_MAP[mapId]
   const isWon = useSudokuStore((s) => s.isWon)
-  const previewUrl = MAP_CATALOG[mapId].previewImage
+  const previewUrl = getArenaBackdropUrl(mapId)
+  const layerSet = MAP_LAYER_SETS[mapId]
+  const waterMaskUrl = layerSet?.waterMask
   const ringRef = useRef<Mesh>(null)
-  const mistRef = useRef<Group>(null)
+  const haloRefs = useRef<(Mesh | null)[]>([])
 
   const basisQuat = useMemo(() => {
     const mat = new Matrix4().makeBasis(ISO25D_RIGHT, ISO25D_UP, ISO25D_VIEW_DIR)
@@ -629,11 +689,32 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
   }, [landmarks.diamondUpOffset])
 
   const mapTexture = useMemo(() => getCachedMapTexture(previewUrl), [previewUrl])
+  const waterMaskTexture = useMemo(
+    () => (waterMaskUrl ? getCachedMaskTexture(waterMaskUrl) : null),
+    [waterMaskUrl],
+  )
   const glowTex = useMemo(() => getSoftGlowSpriteTexture(), [])
+  const shadowTex = useMemo(() => getGroundShadowTexture(), [])
+  const artFrame = useMemo<ArtFrame>(
+    () => ({
+      artW: landmarks.artW,
+      artH: landmarks.artH,
+      texelW: landmarks.texelW,
+      texelH: landmarks.texelH,
+    }),
+    [landmarks.artW, landmarks.artH, landmarks.texelW, landmarks.texelH],
+  )
 
   const backdropMat = useMemo(
-    () => createOpaqueArenaBackdropMaterial(mapTexture, landmarks),
-    [mapTexture, landmarks],
+    () =>
+      createOpaqueArenaBackdropMaterial(
+        mapTexture,
+        landmarks,
+        waterMaskTexture,
+        layerSet.liquidTint,
+        layerSet.liquidSpeed,
+      ),
+    [mapTexture, landmarks, waterMaskTexture, layerSet.liquidTint, layerSet.liquidSpeed],
   )
 
   const portalMat = useMemo(
@@ -642,7 +723,10 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
   )
 
   const flameMaterials = useMemo(
-    () => landmarks.braziers.map((b, idx) => createFlameShaderMaterial(b.tip, idx * 1.7)),
+    () =>
+      landmarks.braziers.map((b, idx) =>
+        createFlameBillboardShaderMaterial(b.tip, idx * 1.9),
+      ),
     [landmarks.braziers],
   )
 
@@ -665,20 +749,9 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
     [landmarks.braziers, landmarks.artW, landmarks.artH],
   )
 
-  const mistSeeds = useMemo(
-    () =>
-      Array.from({ length: 10 }, (_, i) => {
-        const wf = landmarks.waterfalls[i % landmarks.waterfalls.length]
-        const [bx, by] = artUvToPlaneLocal(wf[0], wf[1], landmarks.artW, landmarks.artH)
-        return {
-          baseX: bx + (seededRand(i * 3.1) - 0.5) * 1.5,
-          baseY: by,
-          speed: 0.45 + seededRand(i * 7.7) * 0.4,
-          phase: seededRand(i * 11.3) * 6.28,
-          size: 0.85 + seededRand(i * 5.3) * 0.8,
-        }
-      }),
-    [landmarks.waterfalls, landmarks.artW, landmarks.artH],
+  const brazierColors = useMemo(
+    () => landmarks.braziers.map((b) => b.tip),
+    [landmarks.braziers],
   )
 
   useEffect(() => {
@@ -697,6 +770,11 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
 
     flameMaterials.forEach((mat, i) => {
       updateShaderTime(mat, t + i * 1.7)
+      const halo = haloRefs.current[i]
+      if (halo) {
+        const flicker = 1 + Math.sin(t * 7.8 + i * 2.3) * 0.08 + Math.cos(t * 13.5 + i) * 0.04
+        halo.scale.set(flicker, flicker, 1)
+      }
     })
 
     if (ringRef.current) {
@@ -704,27 +782,11 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
       const pulse = 1 + Math.sin(t * 2.6) * 0.045
       ringRef.current.scale.set(pulse, pulse, 1)
     }
-
-    if (mistRef.current) {
-      const children = mistRef.current.children
-      for (let i = 0; i < children.length; i++) {
-        const m = mistSeeds[i]
-        if (!m) continue
-        const cycle = (t * m.speed + m.phase) % 1
-        children[i].position.set(
-          m.baseX + Math.sin(t + m.phase) * 0.18,
-          m.baseY - 0.5 + cycle * 1.9,
-          0.08,
-        )
-        const s = m.size * (0.65 + Math.sin(cycle * Math.PI) * 0.55)
-        children[i].scale.set(s, s, 1)
-      }
-    }
   })
 
   return (
     <group position={backdropPos} quaternion={basisQuat}>
-      {/* Single OPAQUE Pass: Full Ultrawide Sky + Crisp 2K Painting (always behind 3D Cannon & Board!) */}
+      {/* Single OPAQUE Pass: Full Ultrawide Sky + Crisp 2K Painting + Caustic Water/Falls */}
       <mesh renderOrder={-20} material={backdropMat}>
         <planeGeometry args={[FULL_CANVAS_WIDTH, FULL_CANVAS_HEIGHT]} />
       </mesh>
@@ -750,34 +812,61 @@ function IllustratedBackdropWithLandmarks({ mapId }: { mapId: MapId }) {
         </mesh>
       </group>
 
-      {/* Pixel-Locked Flickering Flame Shimmers over the 4 Painted Corner Braziers */}
+      {/* Pixel-Locked Warm Firelight Halos + Organic Teardrop Flames over the 4 Corner Braziers */}
       {brazierCoords.map(([bx, by], idx) => (
-        <mesh
-          key={`brazier-uv-${idx}`}
-          position={[bx, by + 0.32, 0.04]}
-          material={flameMaterials[idx]}
-          renderOrder={-9}
-        >
-          <planeGeometry args={[0.85, 1.15]} />
-        </mesh>
-      ))}
-
-      {/* Pixel-Locked Rising Mist Shimmers at the 2 Painted Waterfalls */}
-      <group ref={mistRef}>
-        {mistSeeds.map((m, idx) => (
-          <mesh key={`wf-uv-${idx}`} position={[m.baseX, m.baseY, 0.05]} renderOrder={-8}>
-            <planeGeometry args={[1, 1]} />
+        <group key={`brazier-uv-${idx}`} position={[bx, by, 0.04]}>
+          <mesh
+            ref={(el) => {
+              haloRefs.current[idx] = el
+            }}
+            position={[0, 0.2, -0.005]}
+            renderOrder={-10}
+          >
+            <planeGeometry args={[1.95, 1.95]} />
             <meshBasicMaterial
               map={glowTex}
-              color="#e0f2fe"
+              color={brazierColors[idx]}
               transparent
-              opacity={0.24}
+              opacity={0.28}
               blending={AdditiveBlending}
               depthWrite={false}
+              toneMapped={false}
             />
           </mesh>
-        ))}
-      </group>
+          <mesh
+            position={[0, 0.36, 0.008]}
+            material={flameMaterials[idx]}
+            renderOrder={-9}
+          >
+            <planeGeometry args={[1.05, 1.38]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Pixel-Locked Rising Glowing Embers from Braziers (& Volcano on Prehistoric) */}
+      <BrazierEmbers25D
+        mapId={mapId}
+        brazierCoords={brazierCoords}
+        brazierColors={brazierColors}
+        artW={landmarks.artW}
+        artH={landmarks.artH}
+      />
+
+      {/* Pixel-Locked Themed Waterfall Plunge Mist Clouds & Leaping Splash Droplets */}
+      <WaterfallSpray25D
+        mapId={mapId}
+        waterfalls={landmarks.waterfalls}
+        artW={landmarks.artW}
+        artH={landmarks.artH}
+      />
+
+      {/* Pixel-Locked Tree Canopy Sunlit Dapple & Localized Leaf/Petal Shedding */}
+      <CanopyFoliageLife25D mapId={mapId} artW={landmarks.artW} artH={landmarks.artH} />
+
+      {/* Layered maps: animated cut-out actors over the clean plate (pixel-locked, no double drawing) */}
+      {layerSet && (
+        <LayeredSpriteActors25D actors={layerSet.actors} frame={artFrame} shadowTexture={shadowTex} />
+      )}
     </group>
   )
 }
@@ -865,107 +954,6 @@ function WakfuSpiritWisps({ mapId }: { mapId: MapId }) {
   )
 }
 
-/** Lightweight Foreground Seasonal Particles (Snow / Fireflies / Falling Maple Leaves) */
-function ForegroundWeatherParticles25D({ mapId }: { mapId: MapId }) {
-  const enableWeatherParticles = useAppStore((s) => s.settings.enableWeatherParticles)
-  const palette = SEASONAL_PALETTES[mapId]
-  const meshRef = useRef<InstancedMesh>(null)
-  const dummy = useMemo(() => new Object3D(), [])
-
-  const count = mapId === 'winter' ? 85 : mapId === 'autumn' ? 48 : 42
-  const leafGeom = useMemo(() => createLeafShapeGeometry(), [])
-
-  useEffect(() => {
-    return () => {
-      leafGeom.dispose()
-    }
-  }, [leafGeom])
-
-  const seeds = useMemo(
-    () =>
-      Array.from({ length: count }, (_, i) => ({
-        x: (seededRand(i * 1.7 + 1) - 0.5) * 24,
-        y: seededRand(i * 2.3 + 2) * 14 - 1,
-        z: (seededRand(i * 3.1 + 3) - 0.5) * 24,
-        speed: 0.65 + seededRand(i * 4.7 + 4) * 1.15,
-        phase: seededRand(i * 5.9 + 5) * Math.PI * 2,
-        scale:
-          mapId === 'winter'
-            ? 0.055 + seededRand(i * 6.3) * 0.055
-            : mapId === 'autumn'
-              ? 0.6 + seededRand(i * 6.3) * 0.6
-              : 0.065 + seededRand(i * 6.3) * 0.055,
-      })),
-    [count, mapId],
-  )
-
-  useFrame(({ clock }) => {
-    if (!meshRef.current || !enableWeatherParticles) return
-    const t = clock.getElapsedTime()
-
-    for (let i = 0; i < count; i++) {
-      const s = seeds[i]
-      if (mapId !== 'winter' && mapId !== 'autumn') {
-        dummy.position.set(
-          s.x + Math.sin(t * s.speed * 0.8 + s.phase) * 0.85,
-          0.6 + ((s.y + Math.sin(t * 0.6 + s.phase) * 1.1 + 8) % 9.5),
-          s.z + Math.cos(t * s.speed * 0.7 + s.phase) * 0.85,
-        )
-        const pulse = s.scale * (0.7 + 0.5 * Math.sin(t * 3.2 + s.phase))
-        dummy.scale.setScalar(pulse)
-        dummy.rotation.set(0, 0, 0)
-      } else {
-        const yRange = 14
-        const y = ((s.y - t * s.speed) % yRange + yRange) % yRange - 1.5
-        dummy.position.set(
-          s.x + Math.sin(t * 1.1 + s.phase) * (mapId === 'autumn' ? 1.3 : 0.65),
-          y,
-          s.z + Math.cos(t * 0.9 + s.phase) * (mapId === 'autumn' ? 1.0 : 0.45),
-        )
-        dummy.scale.setScalar(s.scale)
-        if (mapId === 'autumn') {
-          dummy.rotation.set(t * 1.8 + s.phase, t * 1.3, Math.sin(t * 2 + s.phase))
-        } else {
-          dummy.rotation.set(0, 0, 0)
-        }
-      }
-      dummy.updateMatrix()
-      meshRef.current.setMatrixAt(i, dummy.matrix)
-    }
-    meshRef.current.instanceMatrix.needsUpdate = true
-  })
-
-  if (!enableWeatherParticles) return null
-
-  return (
-    <instancedMesh
-      ref={meshRef}
-      args={[undefined, undefined, count]}
-      frustumCulled={false}
-      renderOrder={8}
-    >
-      {mapId === 'autumn' ? (
-        <primitive object={leafGeom} attach="geometry" />
-      ) : (
-        <octahedronGeometry args={[1, 0]} />
-      )}
-      <meshBasicMaterial
-        color={
-          mapId === 'winter'
-            ? '#f0f9ff'
-            : mapId === 'autumn'
-              ? '#fb923c'
-              : palette.portalPrimary
-        }
-        transparent
-        opacity={mapId === 'winter' ? 0.85 : 0.9}
-        side={DoubleSide}
-        toneMapped={false}
-      />
-    </instancedMesh>
-  )
-}
-
 export default function IllustratedArena25D() {
   const selectedMap = useAppStore((s) => s.selectedMap) ?? 'winter'
 
@@ -974,8 +962,7 @@ export default function IllustratedArena25D() {
       <IllustratedBackdropWithLandmarks mapId={selectedMap} />
       <CannonGroundShadow />
       <WakfuSpiritWisps mapId={selectedMap} />
-      <LivingWorldActors25D mapId={selectedMap} />
-      <ForegroundWeatherParticles25D mapId={selectedMap} />
+      <LivingNatureAtmosphere25D mapId={selectedMap} />
     </group>
   )
 }

@@ -415,8 +415,8 @@ export function getWoodTextures(variant: 'plank' | 'bark' | 'birch' = 'plank'): 
 }
 
 /**
- * 5. Painterly Dappled Tree Foliage Texture (Eliminates plastic cones & spheres!)
- * Soft vertical gradient (sunlit bright crown -> rich midtone -> cool shadow base) + leaf clusters.
+ * 5. Painterly Dappled Tree Foliage Texture (512×512 Ghibli/TFT hand-painted leaf clusters!)
+ * Soft vertical sunlit-crown to cool-shadow gradient + layered botanical leaf fans & rim highlights.
  */
 export function getFoliageTexture(
   topHex: string,
@@ -428,7 +428,7 @@ export function getFoliageTexture(
   const cached = singleCache.get(key)
   if (cached) return cached
 
-  const size = 256
+  const size = 512
   const canvas = document.createElement('canvas')
   canvas.width = size
   canvas.height = size
@@ -437,39 +437,81 @@ export function getFoliageTexture(
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 0, size)
     grad.addColorStop(0, snowTipped ? '#f0f9ff' : topHex)
-    grad.addColorStop(snowTipped ? 0.28 : 0.45, midHex)
+    grad.addColorStop(snowTipped ? 0.28 : 0.44, midHex)
     grad.addColorStop(1, bottomHex)
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, size, size)
 
-    // Painterly leaf dabs & soft shadow mottling
-    for (let i = 0; i < 160; i++) {
+    // Layer 1: Deep soft canopy ambient occlusion recesses
+    for (let i = 0; i < 95; i++) {
+      const cx = hash2D(i, 1, 205) * size
+      const cy = size * 0.22 + hash2D(i, 2, 207) * size * 0.78
+      const rad = 18 + hash2D(i, 3, 209) * 32
+      const ao = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad)
+      ao.addColorStop(0, 'rgba(8, 18, 24, 0.24)')
+      ao.addColorStop(1, 'rgba(8, 18, 24, 0)')
+      ctx.fillStyle = ao
+      ctx.beginPath()
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Layer 2: Hand-painted pointed leaf-cluster fans (3-blade tufts)
+    for (let i = 0; i < 220; i++) {
       const cx = hash2D(i, 1, 211) * size
       const cy = hash2D(i, 2, 223) * size
-      const rx = 6 + hash2D(i, 3, 227) * 14
-      const ry = 4 + hash2D(i, 4, 229) * 10
-      const rot = hash2D(i, 5, 233) * Math.PI
-      const isHighlight = hash2D(i, 6, 239) > 0.45
+      const heightRatio = 1 - cy / size // 1 near sunlit crown top, 0 near underside
+      const baseAngle = hash2D(i, 5, 233) * Math.PI * 2
+      const bladeLen = 12 + hash2D(i, 3, 227) * 16
+      const bladeW = 5 + hash2D(i, 4, 229) * 6
+      const isHighlight = hash2D(i, 6, 239) < 0.34 + heightRatio * 0.42
 
       ctx.save()
       ctx.translate(cx, cy)
-      ctx.rotate(rot)
+      ctx.rotate(baseAngle)
       ctx.fillStyle = isHighlight
-        ? 'rgba(255, 255, 240, 0.16)'
-        : 'rgba(12, 18, 28, 0.18)'
-      ctx.beginPath()
-      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)
-      ctx.fill()
+        ? `rgba(255, 253, 232, ${(0.12 + heightRatio * 0.2).toFixed(3)})`
+        : `rgba(10, 22, 20, ${(0.14 + (1 - heightRatio) * 0.16).toFixed(3)})`
+
+      for (let b = -1; b <= 1; b++) {
+        ctx.save()
+        ctx.rotate(b * 0.44)
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.quadraticCurveTo(bladeLen * 0.5, -bladeW, bladeLen, 0)
+        ctx.quadraticCurveTo(bladeLen * 0.5, bladeW, 0, 0)
+        ctx.closePath()
+        ctx.fill()
+        ctx.restore()
+      }
       ctx.restore()
     }
 
-    // Soft snow scallops near top edge if snow-tipped winter pine
+    // Layer 3: Crisp sunlit top-edge paint dabs for rich painterly volume
+    for (let i = 0; i < 90; i++) {
+      const cx = hash2D(i, 7, 243) * size
+      const cy = hash2D(i, 8, 245) * size * 0.48
+      const r = 4 + hash2D(i, 9, 247) * 7
+      ctx.fillStyle = 'rgba(255, 255, 240, 0.22)'
+      ctx.beginPath()
+      ctx.ellipse(cx, cy, r * 1.4, r * 0.7, hash2D(i, 10, 249) * Math.PI, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Soft pillowy snow scallops with pale sky-blue underside shadows on winter pines
     if (snowTipped) {
-      ctx.fillStyle = 'rgba(241, 248, 255, 0.88)'
-      for (let x = 0; x <= size; x += 24) {
-        const drop = 44 + Math.sin(x * 0.08) * 16 + hash2D(x, 1, 241) * 12
+      ctx.fillStyle = 'rgba(147, 197, 253, 0.34)'
+      for (let x = 0; x <= size; x += 36) {
+        const drop = 92 + Math.sin(x * 0.04) * 28 + hash2D(x, 2, 242) * 20
         ctx.beginPath()
-        ctx.arc(x, drop * 0.55, 22, 0, Math.PI * 2)
+        ctx.arc(x, drop * 0.62, 40, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.fillStyle = 'rgba(244, 250, 255, 0.92)'
+      for (let x = 0; x <= size; x += 34) {
+        const drop = 82 + Math.sin(x * 0.04) * 24 + hash2D(x, 1, 241) * 18
+        ctx.beginPath()
+        ctx.arc(x, drop * 0.55, 36, 0, Math.PI * 2)
         ctx.fill()
       }
     }

@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react'
 import { Award, Lock, X } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { playSoundEffect } from '../../services/soundService'
 import {
   CATEGORY_LABELS,
   RARITY_META,
@@ -215,6 +216,7 @@ function ScenicStampCard({
 export function TrophyVaultModal() {
   const isVaultOpen = useAppStore((s) => s.isVaultOpen)
   const collectedStamps = useAppStore((s) => s.collectedStamps)
+  const settings = useAppStore((s) => s.settings)
   const setVaultOpen = useAppStore((s) => s.setVaultOpen)
   const [activeTab, setActiveTab] = useState<VaultTab>('all')
 
@@ -287,7 +289,12 @@ export function TrophyVaultModal() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    if (tab.id !== activeTab) {
+                      playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+                    }
+                    setActiveTab(tab.id)
+                  }}
                   className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
                     isSelected
                       ? 'border-[#251f1c] bg-[#251f1c] text-[#faf5ea]'

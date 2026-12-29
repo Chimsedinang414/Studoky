@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Award,
   Box,
   ChevronLeft,
   ChevronRight,
+  Film,
   Image as ImageIcon,
   LayoutGrid,
   LogOut,
@@ -17,6 +18,8 @@ import {
 } from 'lucide-react'
 import { preloadGameCanvas } from '../../App'
 import { preloadSeasonalMap } from '../../game/maps/MapRenderer3D'
+import lobbyIntroVideoUrl from '../../services/introdu/merged_intro.mp4?url'
+import { playSoundEffect } from '../../services/soundService'
 import { useAppStore } from '../../store/useAppStore'
 import { RELIC_CATALOG } from '../../types/collection'
 import {
@@ -285,10 +288,97 @@ function FiligreeWing({ color, flip = false }: { color: string; flip?: boolean }
 }
 
 /**
+ * Full-bleed looping intro video backdrop for the Main Lobby.
+ * - Muted + playsInline + autoPlay guarantees instant playback without clashing with our 3-channel BGM mixer.
+ * - Applies a dreamy sunlit cloud dissolve across the loop seam (18.42s -> 0.00s) so the pan
+ *   from Toy World back to Vietnam Village repeats seamlessly with zero jarring jump cut.
+ */
+function LobbyIntroVideoBackdrop({
+  isActive,
+  posterUrl,
+  onFallbackToImage,
+}: {
+  isActive: boolean
+  posterUrl: string
+  onFallbackToImage: () => void
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [isReady, setIsReady] = useState(false)
+  const [isNearLoopSeam, setIsNearLoopSeam] = useState(false)
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    if (isActive) {
+      video.muted = true
+      void video.play().catch(() => {
+        // Autoplay fallback handled gracefully via poster image
+      })
+    } else {
+      video.pause()
+    }
+  }, [isActive])
+
+  const handleTimeUpdate = () => {
+    const video = videoRef.current
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 2) return
+    const nearEnd = video.duration - video.currentTime < 0.72
+    const nearStart = video.currentTime < 0.55
+    const nextSeam = nearEnd || nearStart
+    if (nextSeam !== isNearLoopSeam) {
+      setIsNearLoopSeam(nextSeam)
+    }
+  }
+
+  return (
+    <div
+      className={`absolute inset-0 overflow-hidden transition-opacity duration-700 ${
+        isActive ? 'opacity-100' : 'opacity-0'
+      }`}
+    >
+      <video
+        ref={videoRef}
+        src={lobbyIntroVideoUrl}
+        poster={posterUrl}
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        onCanPlay={() => setIsReady(true)}
+        onTimeUpdate={handleTimeUpdate}
+        onError={onFallbackToImage}
+        aria-hidden="true"
+        className={`h-full w-full object-cover object-center transition-opacity duration-700 ${
+          isReady ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      {/* Gentle pastel cloud kiss masking the end->start loop wrap */}
+      <div
+        className={`pointer-events-none absolute inset-0 transition-opacity duration-500 ${
+          isNearLoopSeam ? 'opacity-70' : 'opacity-0'
+        }`}
+        style={{
+          background:
+            'radial-gradient(ellipse 90% 85% at 55% 48%, rgba(254, 248, 236, 0.85) 0%, rgba(244, 231, 212, 0.78) 55%, rgba(226, 212, 200, 0.72) 100%)',
+        }}
+      />
+      {/* Soft warm morning-cloud readability veil ONLY behind left storybook menu */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 52% 84% at 15% 44%, rgba(253, 249, 240, 0.86) 0%, rgba(248, 240, 224, 0.56) 44%, rgba(242, 232, 212, 0.14) 72%, transparent 100%)',
+        }}
+      />
+    </div>
+  )
+}
+
+/**
  * MainLobbyScreen — Sunlit Storybook Floating-Island Title Screen
- * inspired by "The Artisan of Glimmith", preserving all gameplay controls
- * (Play, Stamp Vault, 3 Maps, 3 Modes, 3 Difficulties, 2.5D/3D Render Toggle,
- * Camera Mode, Settings, Profile Stats, Logout) in an airy zero-overflow layout.
+ * inspired by "The Artisan of Glimmith", featuring a looping full-bleed intro video
+ * backdrop while preserving all gameplay controls in an airy zero-overflow layout.
  */
 export function MainLobbyScreen() {
   const currentUser = useAppStore((s) => s.currentUser)
@@ -311,13 +401,26 @@ export function MainLobbyScreen() {
   const startGame = useAppStore((s) => s.startGame)
   const logout = useAppStore((s) => s.logout)
 
+  const [useVideoBackdrop, setUseVideoBackdrop] = useState(true)
+  const [videoFailed, setVideoFailed] = useState(false)
+  const isIntroVideoShown = useVideoBackdrop && !videoFailed
+
   const activeMap = MAP_CATALOG[selectedMap]
   const activeDifficultyMeta = DIFFICULTY_META[selectedDifficulty]
   const activeModeMeta = GAME_MODE_META[selectedMode]
   const skyTheme = SKY_THEME_BY_MAP[selectedMap]
   const mapStripRef = useRef<HTMLDivElement>(null)
 
+  const handleSelectMap = (mapId: MapId) => {
+    if (mapId === selectedMap && isIntroVideoShown) {
+      playSoundEffect('mapSwitch', settings.sfxEnabled, settings.sfxVolume)
+    }
+    selectMap(mapId)
+    setUseVideoBackdrop(false)
+  }
+
   const scrollMapStrip = (direction: -1 | 1) => {
+    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     mapStripRef.current?.scrollBy({ left: direction * 220, behavior: 'smooth' })
   }
 
@@ -341,7 +444,7 @@ export function MainLobbyScreen() {
       className="relative h-full w-full overflow-y-auto overflow-x-hidden font-sans text-[#251f1c] select-none transition-colors duration-700 lg:h-screen lg:overflow-hidden"
       style={{ background: skyTheme.skyGradient }}
     >
-      {/* ── Layer 1 & 2: 100% Seamless Full-Bleed Painting + Matched Sky Extension ── */}
+      {/* ── Layer 1 & 2: Selected Island Painting (always ready underneath) + Looping Intro Video Overlay ── */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         {/* Mirrored blurred sky extension on the left using the exact pigments of the active artwork */}
         {MAP_LIST.map((map) => (
@@ -375,6 +478,15 @@ export function MainLobbyScreen() {
           className="absolute inset-0 transition-all duration-700"
           style={{ background: skyTheme.leftMistVeil }}
         />
+
+        {/* Full-bleed looping intro video on top by default; dissolves smoothly into map art on map click */}
+        {!videoFailed && (
+          <LobbyIntroVideoBackdrop
+            isActive={isIntroVideoShown}
+            posterUrl="/maps/concepts/vietnam-village.jpg"
+            onFallbackToImage={() => setVideoFailed(true)}
+          />
+        )}
 
         {/* Delicate floating stone shards echoing Glimmith's drifting islands */}
         <svg
@@ -423,6 +535,30 @@ export function MainLobbyScreen() {
                 <span>{bestTimeLabel}</span>
               </span>
               <span className="h-3.5 w-px bg-[#2b2522]/25" />
+              {!videoFailed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
+                    setUseVideoBackdrop((prev) => !prev)
+                  }}
+                  title={
+                    useVideoBackdrop
+                      ? 'Đang phát Video Intro lặp lại (nhấn để xem ảnh đảo đang chọn)'
+                      : 'Đang xem ảnh đảo tĩnh (nhấn để bật lại Video Intro lặp lại)'
+                  }
+                  aria-label={
+                    useVideoBackdrop ? 'Chuyển sang ảnh nền đảo tĩnh' : 'Bật lại video nền intro'
+                  }
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-[#2b2522]/25 bg-white/80 transition hover:border-[#2b2522] hover:bg-white"
+                >
+                  {useVideoBackdrop ? (
+                    <Film className="h-3.5 w-3.5 text-[#1f6f65]" strokeWidth={2.4} />
+                  ) : (
+                    <ImageIcon className="h-3.5 w-3.5 text-[#9a5b13]" strokeWidth={2.4} />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -522,12 +658,13 @@ export function MainLobbyScreen() {
               <div className="mt-2.5 flex w-[80%] flex-col items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
                     updateSettings({
                       renderStyle:
                         renderStyle === 'illustrated25d' ? 'diorama3d' : 'illustrated25d',
                     })
-                  }
+                  }}
                   title="Chuyển nhanh giữa 2.5D Minh Họa Sắc Nét và 3D Diorama"
                   className="artisan-btn flex w-full items-center justify-center gap-2 px-4 py-2 text-xs font-extrabold tracking-wide"
                 >
@@ -636,7 +773,7 @@ export function MainLobbyScreen() {
                         <MapPreviewCard
                           map={map}
                           isSelected={map.id === selectedMap}
-                          onSelect={selectMap}
+                          onSelect={handleSelectMap}
                         />
                       </div>
                     ))}

@@ -17,6 +17,7 @@ import type { Group } from 'three'
 import { useFrame } from '@react-three/fiber'
 import DioramaBase3D from './shared/DioramaBase3D'
 import SeasonalWeather3D from './shared/SeasonalWeather3D'
+import { StylizedGrassAndWildflowers3D } from './shared/NaturalFlora3D'
 import { AutumnScarfedRam, BabyAmberDragon } from './shared/ChibiMascots3D'
 import type { SeasonalMapProps } from './WinterAuroraMap3D'
 import {
@@ -910,8 +911,12 @@ export default function AutumnAmberMap3D({
 
       <AmberCrystalCluster position={[-1.5, 0, 7.6]} scale={1.05} />
 
-      {/* Scattered Colorful Fallen Autumn Leaf Clusters */}
+      {/* Scattered Colorful Fallen Autumn Leaf Clusters & Swaying Golden Meadow Grass */}
       <FallenLeafScatter />
+      <StylizedGrassAndWildflowers3D position={[-7.7, 0.02, 4.1]} scale={1.02} grassColor="#b45309" tipColor="#fbbf24" flowerColor="#f97316" seed={1} />
+      <StylizedGrassAndWildflowers3D position={[7.6, 0.02, -2.9]} scale={0.96} grassColor="#a16207" tipColor="#facc15" flowerColor="#ef4444" seed={2} />
+      <StylizedGrassAndWildflowers3D position={[-1.9, 0.02, -7.8]} scale={1.0} grassColor="#b45309" tipColor="#fde047" seed={3} />
+      <StylizedGrassAndWildflowers3D position={[3.2, 0.02, 8.2]} scale={0.94} grassColor="#92400e" tipColor="#f59e0b" flowerColor="#fbbf24" seed={4} />
 
       {/* Animated Chibi Autumn Mascots flanking the Front Plaza */}
       <AutumnScarfedRam

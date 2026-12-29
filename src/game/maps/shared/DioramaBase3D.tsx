@@ -16,12 +16,17 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import {
+  AdditiveBlending,
+  Color,
   Group,
+  InstancedMesh,
   MathUtils,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
   PointLight,
   ShaderMaterial,
+  type Sprite,
 } from 'three'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
@@ -37,6 +42,7 @@ import {
   createWaterShaderMaterial,
   updateShaderTime,
 } from '../shaders/mapShaders'
+import { getNatureSpriteTexture } from '../layers/NatureVFX25D'
 import {
   getCliffRockTextures,
   getMasonryTextures,
@@ -532,21 +538,43 @@ function StreamAndTwinWaterfalls({ palette }: { palette: SeasonalDioramaPalette 
 
   const leftFoamGroupRef = useRef<Group>(null)
   const rightFoamGroupRef = useRef<Group>(null)
+  const splashInstancedRef = useRef<InstancedMesh>(null)
+  const splashDummy = useMemo(() => new Object3D(), [])
+  const mistTex = useMemo(() => getNatureSpriteTexture('mistPuff'), [])
+  const dropTex = useMemo(() => getNatureSpriteTexture('emberGlow'), [])
 
   const foamPuffDefs = useMemo(
     () =>
-      Array.from({ length: 9 }, (_, i) => ({
-        offsetX: (i - 4) * 0.21,
-        offsetY: (i % 3) * 0.16,
-        offsetZ: ((i % 2) - 0.5) * 0.24,
-        baseScale: 0.28 + (i % 3) * 0.11,
-        speed: 2.2 + (i % 4) * 0.45,
-        phase: i * 0.85,
+      Array.from({ length: 10 }, (_, i) => ({
+        offsetX: (i - 4.5) * 0.24,
+        offsetY: (i % 3) * 0.24,
+        offsetZ: ((i % 2) - 0.5) * 0.34,
+        baseScale: 0.95 + (i % 3) * 0.38,
+        speed: 0.72 + (i % 4) * 0.22,
+        phase: i * 0.75,
       })),
     [],
   )
 
-  useFrame(({ clock }) => {
+  const splashDropDefs = useMemo(
+    () =>
+      Array.from({ length: 24 }, (_, i) => {
+        const isLeft = i < 12
+        const k = i % 12
+        return {
+          isLeft,
+          lateral: (pseudoRand(k * 3.7 + 1) - 0.5) * 1.15,
+          outward: 0.35 + pseudoRand(k * 5.1 + 2) * 0.85,
+          arcH: 0.55 + pseudoRand(k * 6.9 + 3) * 0.75,
+          speed: 0.85 + pseudoRand(k * 4.3 + 4) * 0.65,
+          phase: pseudoRand(k * 9.1 + 5),
+          size: 0.14 + pseudoRand(k * 2.3 + 6) * 0.14,
+        }
+      }),
+    [],
+  )
+
+  useFrame(({ clock, camera }) => {
     const t = clock.getElapsedTime()
     updateShaderTime(streamMat, t)
     updateShaderTime(waterfallMat, t)
@@ -556,15 +584,41 @@ function StreamAndTwinWaterfalls({ palette }: { palette: SeasonalDioramaPalette 
       for (let i = 0; i < grp.children.length; i++) {
         const def = foamPuffDefs[i]
         if (!def) continue
-        const pulse = 0.82 + 0.34 * Math.sin(t * def.speed + def.phase + phaseShift)
-        grp.children[i].scale.setScalar(def.baseScale * pulse)
-        grp.children[i].position.y =
-          def.offsetY + Math.sin(t * def.speed * 0.8 + def.phase) * 0.14
+        const cycle = (t * def.speed + def.phase + phaseShift) % 1
+        const pulse = 0.68 + Math.sin(cycle * Math.PI) * 0.65
+        grp.children[i].scale.set(def.baseScale * pulse * 1.15, def.baseScale * pulse * 0.88, 1)
+        grp.children[i].position.y = def.offsetY + cycle * 1.05
       }
     }
 
     animateFoamGroup(leftFoamGroupRef.current, 0)
-    animateFoamGroup(rightFoamGroupRef.current, 2.1)
+    animateFoamGroup(rightFoamGroupRef.current, 0.45)
+
+    if (splashInstancedRef.current) {
+      for (let i = 0; i < splashDropDefs.length; i++) {
+        const d = splashDropDefs[i]
+        const cycle = (t * d.speed + d.phase) % 1
+        const arc = 4 * cycle * (1 - cycle)
+        if (d.isLeft) {
+          splashDummy.position.set(
+            -4.3 + d.lateral,
+            -5.55 + arc * d.arcH,
+            9.35 + cycle * d.outward,
+          )
+        } else {
+          splashDummy.position.set(
+            9.35 + cycle * d.outward,
+            -5.55 + arc * d.arcH,
+            2.3 + d.lateral,
+          )
+        }
+        splashDummy.quaternion.copy(camera.quaternion)
+        splashDummy.scale.setScalar(d.size * (0.45 + arc * 0.85))
+        splashDummy.updateMatrix()
+        splashInstancedRef.current.setMatrixAt(i, splashDummy.matrix)
+      }
+      splashInstancedRef.current.instanceMatrix.needsUpdate = true
+    }
   })
 
   // Decorative smooth river stones framing the two waterfall notches
@@ -653,21 +707,20 @@ function StreamAndTwinWaterfalls({ palette }: { palette: SeasonalDioramaPalette 
         <mesh position={[0, -3.05, 0.11]} material={waterfallMat}>
           <planeGeometry args={[1.05, 5.55, 6, 18]} />
         </mesh>
-        {/* Churning animated foam puffs & mist at bottom plunge (y ≈ -5.6) */}
-        <group ref={leftFoamGroupRef} position={[0, -5.58, 0.18]}>
+        {/* Billowing painterly mist clouds at bottom plunge (y ≈ -5.6) */}
+        <group ref={leftFoamGroupRef} position={[0, -5.62, 0.22]}>
           {foamPuffDefs.map((p, idx) => (
-            <mesh key={`lfoam-${idx}`} position={[p.offsetX, p.offsetY, p.offsetZ]}>
-              <icosahedronGeometry args={[1, 1]} />
-              <meshStandardMaterial
+            <sprite key={`lfoam-${idx}`} position={[p.offsetX, p.offsetY, p.offsetZ]}>
+              <spriteMaterial
+                map={mistTex}
                 color={palette.waterFoam}
-                emissive={palette.waterShallow}
-                emissiveIntensity={0.55}
                 transparent
-                opacity={0.78}
-                roughness={0.9}
+                opacity={0.58}
+                blending={AdditiveBlending}
                 depthWrite={false}
+                toneMapped={false}
               />
-            </mesh>
+            </sprite>
           ))}
         </group>
       </group>
@@ -686,24 +739,41 @@ function StreamAndTwinWaterfalls({ palette }: { palette: SeasonalDioramaPalette 
         <mesh position={[0, -3.05, 0.11]} material={waterfallMat}>
           <planeGeometry args={[1.05, 5.55, 6, 18]} />
         </mesh>
-        {/* Churning animated foam puffs & mist at bottom plunge */}
-        <group ref={rightFoamGroupRef} position={[0, -5.58, 0.18]}>
+        {/* Billowing painterly mist clouds at bottom plunge (y ≈ -5.6) */}
+        <group ref={rightFoamGroupRef} position={[0, -5.62, 0.22]}>
           {foamPuffDefs.map((p, idx) => (
-            <mesh key={`rfoam-${idx}`} position={[p.offsetX, p.offsetY, p.offsetZ]}>
-              <icosahedronGeometry args={[1, 1]} />
-              <meshStandardMaterial
+            <sprite key={`rfoam-${idx}`} position={[p.offsetX, p.offsetY, p.offsetZ]}>
+              <spriteMaterial
+                map={mistTex}
                 color={palette.waterFoam}
-                emissive={palette.waterShallow}
-                emissiveIntensity={0.55}
                 transparent
-                opacity={0.78}
-                roughness={0.9}
+                opacity={0.58}
+                blending={AdditiveBlending}
                 depthWrite={false}
+                toneMapped={false}
               />
-            </mesh>
+            </sprite>
           ))}
         </group>
       </group>
+
+      {/* Leaping glistening water spray droplets at both waterfall plunge bases */}
+      <instancedMesh
+        ref={splashInstancedRef}
+        args={[undefined, undefined, splashDropDefs.length]}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial
+          map={dropTex}
+          color={palette.waterFoam}
+          transparent
+          opacity={0.78}
+          blending={AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </instancedMesh>
     </group>
   )
 }
@@ -1089,7 +1159,10 @@ function RuneMedallionTerraceAndStairs({
  * multi-layered animated swaying GLSL flames colored by palette.brazierColors, and flickering pointLights.
  */
 function CornerRunicBraziers({ palette }: { palette: SeasonalDioramaPalette }) {
-  const lightRefs = useRef<(PointLight | null)[]>([])
+  const haloRefs = useRef<(Sprite | null)[]>([])
+  const emberMeshRef = useRef<InstancedMesh>(null)
+  const emberDummy = useMemo(() => new Object3D(), [])
+  const emberTex = useMemo(() => getNatureSpriteTexture('emberGlow'), [])
 
   const flameMaterials = useMemo(
     () =>
@@ -1099,20 +1172,82 @@ function CornerRunicBraziers({ palette }: { palette: SeasonalDioramaPalette }) {
     [palette.brazierColors],
   )
 
+  const emberSeeds = useMemo(() => {
+    const perBrazier = 6
+    const list: {
+      baseX: number
+      baseZ: number
+      radius: number
+      height: number
+      speed: number
+      phase: number
+      size: number
+      color: Color
+    }[] = []
+
+    CORNER_BRAZIER_COORDS.forEach(([bx, , bz], bIdx) => {
+      const col = new Color(palette.brazierColors[bIdx]).lerp(new Color('#fef9c3'), 0.4)
+      for (let j = 0; j < perBrazier; j++) {
+        const idx = bIdx * perBrazier + j
+        list.push({
+          baseX: bx,
+          baseZ: bz,
+          radius: 0.14 + pseudoRand(idx * 3.1 + 1) * 0.28,
+          height: 1.15 + pseudoRand(idx * 4.7 + 2) * 1.05,
+          speed: 0.45 + pseudoRand(idx * 6.3 + 3) * 0.45,
+          phase: pseudoRand(idx * 8.9 + 4),
+          size: 0.1 + pseudoRand(idx * 10.1 + 5) * 0.1,
+          color: col,
+        })
+      }
+    })
+    return list
+  }, [palette.brazierColors])
+
+  useEffect(() => {
+    if (!emberMeshRef.current) return
+    emberSeeds.forEach((e, i) => {
+      emberMeshRef.current?.setColorAt(i, e.color)
+    })
+    if (emberMeshRef.current.instanceColor) {
+      emberMeshRef.current.instanceColor.needsUpdate = true
+    }
+  }, [emberSeeds])
+
   useEffect(() => {
     return () => {
       flameMaterials.forEach((m) => m.dispose())
     }
   }, [flameMaterials])
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.getElapsedTime()
     flameMaterials.forEach((mat) => updateShaderTime(mat, t))
+
     for (let i = 0; i < 4; i++) {
-      const light = lightRefs.current[i]
-      if (!light) continue
-      light.intensity =
-        3.4 + Math.sin(t * 9.5 + i * 2.1) * 0.65 + Math.cos(t * 17.0 + i) * 0.35
+      const halo = haloRefs.current[i]
+      if (!halo) continue
+      const pulse = 1.65 + Math.sin(t * 8.8 + i * 2.1) * 0.16 + Math.cos(t * 15.0 + i) * 0.08
+      halo.scale.set(pulse, pulse, 1)
+    }
+
+    if (emberMeshRef.current) {
+      for (let i = 0; i < emberSeeds.length; i++) {
+        const e = emberSeeds[i]
+        const cycle = (t * e.speed + e.phase) % 1
+        const env = Math.sin(cycle * Math.PI)
+        const angle = t * 2.4 + e.phase * 12.5
+        emberDummy.position.set(
+          e.baseX + Math.cos(angle) * e.radius * (0.4 + cycle * 0.9),
+          1.05 + cycle * e.height,
+          e.baseZ + Math.sin(angle) * e.radius * (0.4 + cycle * 0.9),
+        )
+        emberDummy.quaternion.copy(camera.quaternion)
+        emberDummy.scale.setScalar(e.size * (0.35 + env * 0.9))
+        emberDummy.updateMatrix()
+        emberMeshRef.current.setMatrixAt(i, emberDummy.matrix)
+      }
+      emberMeshRef.current.instanceMatrix.needsUpdate = true
     }
   })
 
@@ -1186,18 +1321,35 @@ function CornerRunicBraziers({ palette }: { palette: SeasonalDioramaPalette }) {
               />
             </mesh>
 
-            {/* Multi-layered swaying GLSL flames */}
+            {/* Multi-layered swaying GLSL flames + soft additive warm light halo */}
             <group position={[0, 0.89, 0]}>
-              <mesh position={[0, 0.36, 0]} material={flameMat}>
-                <coneGeometry args={[0.28, 0.76, 14, 8, true]} />
+              <sprite
+                ref={(el) => {
+                  haloRefs.current[idx] = el
+                }}
+                position={[0, 0.36, 0]}
+                scale={[1.65, 1.65, 1]}
+              >
+                <spriteMaterial
+                  map={emberTex}
+                  color={flameCol}
+                  transparent
+                  opacity={0.44}
+                  blending={AdditiveBlending}
+                  depthWrite={false}
+                  toneMapped={false}
+                />
+              </sprite>
+              <mesh position={[0, 0.38, 0]} material={flameMat}>
+                <coneGeometry args={[0.3, 0.82, 16, 10, true]} />
               </mesh>
               <mesh
-                position={[0.04, 0.3, 0.03]}
+                position={[0.04, 0.31, 0.03]}
                 rotation={[0, 1.1, 0]}
-                scale={[0.74, 0.82, 0.74]}
+                scale={[0.74, 0.84, 0.74]}
                 material={flameMat}
               >
-                <coneGeometry args={[0.24, 0.68, 12, 6, true]} />
+                <coneGeometry args={[0.25, 0.72, 14, 8, true]} />
               </mesh>
               {/* Bright inner core tongue */}
               <mesh position={[0, 0.2, 0]}>
@@ -1208,6 +1360,23 @@ function CornerRunicBraziers({ palette }: { palette: SeasonalDioramaPalette }) {
           </group>
         )
       })}
+
+      {/* Rising glowing ember sparks curling upward from all 4 corner braziers */}
+      <instancedMesh
+        ref={emberMeshRef}
+        args={[undefined, undefined, emberSeeds.length]}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial
+          map={emberTex}
+          transparent
+          opacity={0.92}
+          blending={AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </instancedMesh>
     </group>
   )
 }

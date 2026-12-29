@@ -1,16 +1,33 @@
 /**
- * soundService — Hybrid 3-Channel Web Audio Engine for Studoku (BGM + Ambience + SFX).
+ * soundService — Hybrid 3-Channel Web Audio & Streaming Engine for Studoku
+ * (BGM + Ambience + SFX).
  *
- * Design principles:
- * - Zero-MB default experience: warm low-passed Web Audio procedural BGM & soft ambient
- *   soundscapes tailored to each of the 11 worlds + Lobby.
- * - Hybrid upgrade path: call `registerCustomBgmTrack(theme, '/audio/bgm/vietnam.mp3')` to
- *   seamlessly prefer real studio loops with automatic procedural fallback if unavailable.
- * - Autoplay-compliant: unlocks cleanly on the first pointer/key gesture and safely no-ops
- *   in headless / Vitest environments without Web Audio API support.
+ * Architecture:
+ * - **BGM Channel:** Streams bundled studio `.mp3` tracks (and multi-track playlists
+ *   like Làng Quê Việt Nam's 5 authentic Vietnamese tracks) via `HTMLAudioElement` with
+ *   smooth crossfades, Time Attack critical cue switching (`bgm/time_attack.mp3`), and
+ *   temporary ducking during victory fanfare. Runtime overrides via `registerCustomBgmTrack`
+ *   take highest precedence; automatic fallback to cozy procedural Web Audio synth if needed.
+ * - **Ambience Channel:** Streams looping/cycling natural soundscape `.mp3` beds,
+ *   optional companion layers (e.g. crackling autumn braziers), and periodic real audio
+ *   accents (ocean bubbles, winter chimes, steampunk steam, rooster, bamboo flute, dan moi)
+ *   via decoded Web Audio buffers, with seamless procedural fallback (e.g. for `whimsy`).
+ * - **SFX Channel:** Preloads and decodes short `.mp3` sound effects into cached Web Audio
+ *   `AudioBuffer`s for <1ms latency, unlimited overlapping polyphony, multi-layer cues
+ *   (`fire + fire_whoosh`, `stampDrop + stampClaim`, `victory + victory_fanfare`), and
+ *   ascending pentatonic combo pitch-shifting on `impact`, with instant synth fallback.
  */
 
 import type { AppScreen, GameSettings, MapId } from '../types/gameFlow'
+import {
+  AMBIENCE_CATALOG,
+  BGM_PLAYLISTS,
+  PRELOAD_SFX_EFFECTS,
+  SFX_CATALOG,
+  SPECIAL_BGM_TRACKS,
+  type AmbienceAccentSpec,
+  type AudioTrackEntry,
+} from './audioCatalog'
 import {
   BGM_THEMES,
   COMBO_PENTATONIC_HZ,
@@ -27,7 +44,16 @@ export type SoundEffectType =
   | 'uiOpen'
   | 'mapSwitch'
   | 'select'
+  | 'cannonLoad'
+  | 'cannonMove'
+  | 'cannonMoveShift'
+  | 'cannonAim'
+  | 'cannonAimTick'
+  | 'cannonLock'
   | 'fire'
+  | 'cannonFireClassic'
+  | 'cannonWhistleLaunch'
+  | 'cannonWhistleFall'
   | 'impact'
   | 'digitComplete'
   | 'erase'
@@ -42,6 +68,10 @@ export type SoundEffectType =
 export interface SoundEffectOptions {
   /** 1-based consecutive correct shot streak used for ascending pentatonic impact chimes */
   combo?: number
+  /** Optional relative loudness multiplier (0.1..1.5) for subtle mechanical aiming ticks */
+  gainScale?: number
+  /** Optional playback speed / pitch multiplier (0.7..1.6) */
+  playbackRate?: number
 }
 
 export interface AudioEnvironmentState {
@@ -54,17 +84,46 @@ export interface AudioEnvironmentState {
   >
 }
 
-const BGM_MASTER_SCALE = 0.22
-const AMBIENCE_MASTER_SCALE = 0.14
-const SFX_MASTER_SCALE = 0.28
+export interface ActiveBgmTrackInfo {
+  themeId: BgmThemeId
+  title: string
+  author: string
+  license: string
+  trackIndex: number
+  trackCount: number
+  isTimeAttack: boolean
+  source: 'custom' | 'studio' | 'synth'
+}
+
+// Calibrated mix headroom constants (keeps BGM & Ambience warm while SFX stays crisp)
+const BGM_SYNTH_MASTER_SCALE = 0.22
+const BGM_HTML_AUDIO_MAX_GAIN = 0.52
+const AMBIENCE_SYNTH_MASTER_SCALE = 0.14
+const AMBIENCE_HTML_AUDIO_MAX_GAIN = 0.34
+const AMBIENCE_SECONDARY_RELATIVE_GAIN = 0.36
+const AMBIENCE_ACCENT_MASTER_SCALE = 0.34
+const SFX_SYNTH_MASTER_SCALE = 0.28
+const SFX_SAMPLE_MASTER_SCALE = 0.72
 const NOISE_BUFFER_SECONDS = 2.5
+
+/** Pentatonic pitch-shift playbackRate multipliers for consecutive accurate shots */
+const COMBO_PITCH_RATIOS: readonly number[] = [
+  1.0,
+  1.06,
+  1.122,
+  1.26,
+  1.335,
+  1.498,
+  1.682,
+  1.888,
+]
 
 let sharedAudioCtx: AudioContext | null = null
 let cachedNoiseBuffer: AudioBuffer | null = null
 let isAudioUnlocked = false
 let unlockListenersAttached = false
 
-// Master filtered BGM bus
+// Master filtered procedural BGM bus
 let bgmBusGain: GainNode | null = null
 let bgmBusFilter: BiquadFilterNode | null = null
 
@@ -74,20 +133,70 @@ let activeBgmTheme: BgmThemeId | null = null
 let activeBgmStep = 0
 let activeBgmTimeCritical = false
 
-// Hybrid custom HTMLAudioElement BGM state
+// Streaming HTMLAudioElement BGM state (supports runtime override + studio playlists)
 const customBgmRegistry = new Map<BgmThemeId, string>()
-let activeCustomAudio: HTMLAudioElement | null = null
-let activeCustomTheme: BgmThemeId | null = null
+const bgmTrackIndexByTheme = new Map<BgmThemeId, number>()
+let activeBgmAudio: HTMLAudioElement | null = null
+let activeBgmUrl: string | null = null
+let activeBgmStreamKey: string | null = null
+let bgmDuckMultiplier = 1.0
+let bgmDuckRestoreTimerId: number | null = null
 
-// Procedural Ambience bus & active nodes
+// Streaming HTMLAudioElement Ambience state (primary bed + optional secondary bed + accents)
+const ambienceTrackIndexByTheme = new Map<BgmThemeId, number>()
+let activeAmbienceAudio: HTMLAudioElement | null = null
+let activeAmbienceSecondaryAudio: HTMLAudioElement | null = null
+let activeAmbienceStreamKey: string | null = null
+let activeAmbienceAccentUrlTimerId: number | null = null
+let activeAmbienceAccentIndex = 0
+
+// Procedural Ambience bus & active nodes (fallback & `whimsy` world)
 let ambienceBusGain: GainNode | null = null
 let ambienceNoiseSource: AudioBufferSourceNode | null = null
 let ambienceFilter: BiquadFilterNode | null = null
 let ambienceLfo: OscillatorNode | null = null
 let ambienceLfoGain: GainNode | null = null
 let ambienceAccentTimerId: number | null = null
-let activeAmbienceTheme: BgmThemeId | null = null
+let activeProceduralAmbienceTheme: BgmThemeId | null = null
 let clockTickParity = false
+
+// Active SettingsModal preview audio (auto-stopped on next preview or teardown)
+let activePreviewAudio: HTMLAudioElement | null = null
+let activePreviewStopTimerId: number | null = null
+
+// Active smooth fade timers per HTMLAudioElement
+const activeAudioFades = new Map<HTMLAudioElement, number>()
+
+// Decoded Web Audio SFX & Ambient-Accent Buffer Cache (<1ms latency, full polyphony)
+const decodedBufferCache = new Map<string, AudioBuffer>()
+const pendingBufferLoads = new Map<string, Promise<AudioBuffer | null>>()
+const failedBufferUrls = new Set<string>()
+let coreSfxPreloaded = false
+
+/** Minimum cooldown per rapid-fire mechanical SFX so mouse sweeps stay crisp and never spam */
+const SFX_COOLDOWN_MS: Partial<Record<SoundEffectType, number>> = {
+  cannonAimTick: 95,
+  cannonAim: 320,
+  cannonMove: 780,
+  cannonMoveShift: 260,
+  cannonLock: 240,
+  cannonLoad: 110,
+}
+const lastSfxPlayedAtMs = new Map<SoundEffectType, number>()
+
+/** Maps classic wooden-ship / brass-era worlds to the classic ship-artillery blast variant */
+const CLASSIC_CANNON_MAPS = new Set<MapId>(['ocean', 'clockwork', 'autumn'])
+
+/** Resolves whether the active island fires the 120mm Mortar or Classic Artillery Cannon blast. */
+export function resolveCannonFireEffectForMap(mapId: MapId): 'fire' | 'cannonFireClassic' {
+  return CLASSIC_CANNON_MAPS.has(mapId) ? 'cannonFireClassic' : 'fire'
+}
+
+/** Triggers the active world's tailored cannon blast (120mm Mortar or Classic Ship Artillery). */
+export function playCannonFireEffect(enabled: boolean, volume: number): void {
+  const mapId = desiredEnvironment?.mapId ?? 'vietnam'
+  playSoundEffect(resolveCannonFireEffectForMap(mapId), enabled, volume)
+}
 
 // Latest desired environment remembered until browser unlocks AudioContext
 let desiredEnvironment: AudioEnvironmentState | null = null
@@ -118,6 +227,90 @@ function getAudioContext(): AudioContext | null {
     })
   }
   return sharedAudioCtx
+}
+
+function cancelAudioFade(audio: HTMLAudioElement): void {
+  const timerId = activeAudioFades.get(audio)
+  if (timerId !== undefined && typeof window !== 'undefined') {
+    window.clearInterval(timerId)
+    activeAudioFades.delete(audio)
+  }
+}
+
+/** Smoothly interpolates an HTMLAudioElement's volume to eliminate clicks & abrupt cuts. */
+function fadeHtmlAudio(
+  audio: HTMLAudioElement,
+  targetVolume: number,
+  durationMs: number,
+  onComplete?: () => void,
+): void {
+  cancelAudioFade(audio)
+  const clampedTarget = clampUnit(targetVolume)
+
+  if (typeof window === 'undefined' || durationMs <= 20) {
+    try {
+      audio.volume = clampedTarget
+    } catch {
+      // Ignore volume errors on detached media elements
+    }
+    onComplete?.()
+    return
+  }
+
+  const startVol = clampUnit(audio.volume)
+  if (Math.abs(startVol - clampedTarget) < 0.005) {
+    audio.volume = clampedTarget
+    onComplete?.()
+    return
+  }
+
+  const stepMs = 25
+  const totalSteps = Math.max(1, Math.round(durationMs / stepMs))
+  let currentStep = 0
+
+  const timerId = window.setInterval(() => {
+    currentStep += 1
+    const progress = Math.min(1, currentStep / totalSteps)
+    try {
+      audio.volume = clampUnit(startVol + (clampedTarget - startVol) * progress)
+    } catch {
+      cancelAudioFade(audio)
+      onComplete?.()
+      return
+    }
+    if (progress >= 1) {
+      cancelAudioFade(audio)
+      onComplete?.()
+    }
+  }, stepMs)
+
+  activeAudioFades.set(audio, timerId)
+}
+
+function disposeHtmlAudio(audio: HTMLAudioElement | null, fadeOutMs = 0): void {
+  if (!audio) return
+  audio.onended = null
+  audio.onerror = null
+
+  if (fadeOutMs > 0 && typeof window !== 'undefined' && !audio.paused) {
+    fadeHtmlAudio(audio, 0, fadeOutMs, () => {
+      try {
+        audio.pause()
+        audio.currentTime = 0
+      } catch {
+        // Ignore teardown errors
+      }
+    })
+    return
+  }
+
+  cancelAudioFade(audio)
+  try {
+    audio.pause()
+    audio.currentTime = 0
+  } catch {
+    // Ignore teardown errors
+  }
 }
 
 function getOrCreateBgmBus(ctx: AudioContext): { gain: GainNode; filter: BiquadFilterNode } {
@@ -253,7 +446,78 @@ function playNoiseBurst(
   src.stop(options.startTime + options.duration + 0.03)
 }
 
-/** Registers an optional external `.mp3`/`.ogg` track for a world theme (Hybrid Audio mode). */
+// ── Decoded Web Audio Buffer Loader (for low-latency SFX & ambient accents) ──
+
+function loadDecodedBuffer(url: string): Promise<AudioBuffer | null> {
+  if (!url || failedBufferUrls.has(url)) return Promise.resolve(null)
+  const cached = decodedBufferCache.get(url)
+  if (cached) return Promise.resolve(cached)
+
+  const inflight = pendingBufferLoads.get(url)
+  if (inflight) return inflight
+
+  if (typeof fetch !== 'function') return Promise.resolve(null)
+  const ctx = getAudioContext()
+  if (!ctx || typeof ctx.decodeAudioData !== 'function') return Promise.resolve(null)
+
+  const promise = fetch(url)
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return response.arrayBuffer()
+    })
+    .then((arrayBuffer) => ctx.decodeAudioData(arrayBuffer))
+    .then((decoded) => {
+      decodedBufferCache.set(url, decoded)
+      pendingBufferLoads.delete(url)
+      return decoded
+    })
+    .catch(() => {
+      failedBufferUrls.add(url)
+      pendingBufferLoads.delete(url)
+      return null
+    })
+
+  pendingBufferLoads.set(url, promise)
+  return promise
+}
+
+/** Eagerly warms up short UI & Gameplay SFX buffers once after the first user gesture. */
+function preloadCoreSfxBuffers(): void {
+  if (coreSfxPreloaded) return
+  coreSfxPreloaded = true
+
+  for (const effect of PRELOAD_SFX_EFFECTS) {
+    for (const layer of SFX_CATALOG[effect]) {
+      if (layer.url) {
+        void loadDecodedBuffer(layer.url)
+      }
+    }
+  }
+}
+
+function playDecodedBufferOneShot(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  options: { gain: number; delaySec?: number; playbackRate?: number },
+): void {
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  if (options.playbackRate !== undefined && options.playbackRate !== 1) {
+    source.playbackRate.setValueAtTime(options.playbackRate, ctx.currentTime)
+  }
+
+  const gainNode = ctx.createGain()
+  const safeGain = Math.max(0.0001, Math.min(1.5, options.gain))
+  gainNode.gain.setValueAtTime(safeGain, ctx.currentTime)
+
+  source.connect(gainNode)
+  gainNode.connect(ctx.destination)
+  source.start(ctx.currentTime + (options.delaySec ?? 0))
+}
+
+// ── Custom Runtime Override Registry (backward-compatible API) ──
+
+/** Registers an optional runtime external `.mp3`/`.ogg` override for a world theme. */
 export function registerCustomBgmTrack(theme: BgmThemeId, url: string): void {
   const trimmed = url.trim()
   if (!trimmed) return
@@ -268,16 +532,141 @@ export function getCustomBgmTrackUrl(theme: BgmThemeId): string | null {
   return customBgmRegistry.get(theme) ?? null
 }
 
-function stopCustomAudioElement(): void {
-  if (activeCustomAudio) {
-    try {
-      activeCustomAudio.pause()
-      activeCustomAudio.currentTime = 0
-    } catch {
-      // Ignore media element errors on teardown
+// ── BGM Playlist & Active Track Metadata ──
+
+function resolveBgmPlaylist(themeId: BgmThemeId, isTimeCritical: boolean): {
+  entries: readonly AudioTrackEntry[]
+  source: 'custom' | 'studio'
+  isTimeAttack: boolean
+} {
+  const customOverride = customBgmRegistry.get(themeId)
+  if (customOverride) {
+    return {
+      entries: [
+        {
+          path: customOverride,
+          url: customOverride,
+          title: BGM_THEMES[themeId].label,
+          author: 'Tùy chỉnh',
+          license: 'Custom',
+        },
+      ],
+      source: 'custom',
+      isTimeAttack: false,
     }
-    activeCustomAudio = null
-    activeCustomTheme = null
+  }
+
+  if (isTimeCritical && SPECIAL_BGM_TRACKS.timeAttack.url) {
+    return {
+      entries: [SPECIAL_BGM_TRACKS.timeAttack],
+      source: 'studio',
+      isTimeAttack: true,
+    }
+  }
+
+  return {
+    entries: BGM_PLAYLISTS[themeId],
+    source: 'studio',
+    isTimeAttack: false,
+  }
+}
+
+function getTrackIndexForTheme(themeId: BgmThemeId, playlistLength: number): number {
+  if (playlistLength <= 1) return 0
+  const saved = bgmTrackIndexByTheme.get(themeId) ?? 0
+  return ((saved % playlistLength) + playlistLength) % playlistLength
+}
+
+/** Returns metadata about the currently active or queued BGM track for UI display. */
+export function getActiveBgmTrackInfo(
+  themeId: BgmThemeId,
+  isTimeCritical = false,
+): ActiveBgmTrackInfo {
+  const resolved = resolveBgmPlaylist(themeId, isTimeCritical)
+  const validEntries = resolved.entries.filter((entry) => Boolean(entry.url))
+
+  if (validEntries.length === 0) {
+    return {
+      themeId,
+      title: BGM_THEMES[themeId].label,
+      author: 'Web Audio Synth',
+      license: 'Built-in',
+      trackIndex: 0,
+      trackCount: 1,
+      isTimeAttack: false,
+      source: 'synth',
+    }
+  }
+
+  const index = resolved.isTimeAttack ? 0 : getTrackIndexForTheme(themeId, validEntries.length)
+  const current = validEntries[index]
+  return {
+    themeId,
+    title: current.title,
+    author: current.author,
+    license: current.license,
+    trackIndex: index,
+    trackCount: validEntries.length,
+    isTimeAttack: resolved.isTimeAttack,
+    source: resolved.source,
+  }
+}
+
+/** Cycles to the next track in a multi-track playlist (e.g., Làng Quê Việt Nam's 5 tracks). */
+export function cycleNextBgmTrack(themeId: BgmThemeId): ActiveBgmTrackInfo {
+  const playlist = BGM_PLAYLISTS[themeId].filter((entry) => Boolean(entry.url))
+  if (playlist.length > 1) {
+    const nextIdx = (getTrackIndexForTheme(themeId, playlist.length) + 1) % playlist.length
+    bgmTrackIndexByTheme.set(themeId, nextIdx)
+    if (desiredEnvironment) {
+      syncAudioEnvironment(desiredEnvironment)
+    }
+  }
+  return getActiveBgmTrackInfo(themeId, desiredEnvironment?.isTimeCritical ?? false)
+}
+
+function computeTargetBgmHtmlVolume(volume: number): number {
+  return clampUnit(volume) * BGM_HTML_AUDIO_MAX_GAIN * bgmDuckMultiplier
+}
+
+function applyCurrentBgmDucking(fadeMs: number): void {
+  if (!desiredEnvironment || !desiredEnvironment.settings.bgmEnabled) return
+  const safeVol = clampUnit(desiredEnvironment.settings.bgmVolume)
+  if (activeBgmAudio) {
+    fadeHtmlAudio(activeBgmAudio, computeTargetBgmHtmlVolume(safeVol), fadeMs)
+  }
+  if (sharedAudioCtx && bgmBusGain && bgmTimerId !== null) {
+    const targetGain = Math.max(
+      0.0001,
+      safeVol * BGM_SYNTH_MASTER_SCALE * bgmDuckMultiplier,
+    )
+    bgmBusGain.gain.setTargetAtTime(targetGain, sharedAudioCtx.currentTime, 0.14)
+  }
+}
+
+/** Temporarily ducks BGM volume during celebratory cues (victory fanfare / preview). */
+function duckBgmTemporarily(durationMs: number, duckLevel = 0.22): void {
+  if (typeof window === 'undefined') return
+  if (bgmDuckRestoreTimerId !== null) {
+    window.clearTimeout(bgmDuckRestoreTimerId)
+    bgmDuckRestoreTimerId = null
+  }
+  bgmDuckMultiplier = clampUnit(duckLevel)
+  applyCurrentBgmDucking(180)
+
+  bgmDuckRestoreTimerId = window.setTimeout(() => {
+    bgmDuckRestoreTimerId = null
+    bgmDuckMultiplier = 1.0
+    applyCurrentBgmDucking(650)
+  }, durationMs)
+}
+
+function stopStreamingBgm(fadeOutMs = 280): void {
+  if (activeBgmAudio) {
+    disposeHtmlAudio(activeBgmAudio, fadeOutMs)
+    activeBgmAudio = null
+    activeBgmUrl = null
+    activeBgmStreamKey = null
   }
 }
 
@@ -305,7 +694,6 @@ function playBgmStep(ctx: AudioContext, config: BgmThemeConfig): void {
   const phraseCycle = Math.floor(activeBgmStep / melodyLen) % 2
 
   if (melodyFreq !== null) {
-    // Subtle phrasing lift on alternating loops to prevent repetitive ear fatigue
     const gentleVelocity = phraseCycle === 1 && stepIdx % 4 === 0 ? 0.56 : 0.48
     playFilteredTone(ctx, filter, {
       type: config.melodyWave,
@@ -316,7 +704,6 @@ function playBgmStep(ctx: AudioContext, config: BgmThemeConfig): void {
       gainPeak: gentleVelocity,
     })
 
-    // Delicate soft harmonic shimmer an octave above on phrase anchor notes
     if (stepIdx % 8 === 0) {
       playFilteredTone(ctx, filter, {
         type: 'sine',
@@ -350,11 +737,13 @@ function startProceduralBgm(themeId: BgmThemeId, volume: number, isTimeCritical:
 
   const config = BGM_THEMES[themeId]
   const { gain, filter } = getOrCreateBgmBus(ctx)
-  const targetGain = Math.max(0.0001, clampUnit(volume) * BGM_MASTER_SCALE)
+  const targetGain = Math.max(
+    0.0001,
+    clampUnit(volume) * BGM_SYNTH_MASTER_SCALE * bgmDuckMultiplier,
+  )
   gain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.14)
   filter.frequency.setTargetAtTime(config.filterCutoffHz, ctx.currentTime, 0.2)
 
-  // Already running the exact theme & tempo? Only update gain smoothly.
   if (
     bgmTimerId !== null &&
     activeBgmTheme === themeId &&
@@ -376,7 +765,6 @@ function startProceduralBgm(themeId: BgmThemeId, volume: number, isTimeCritical:
     ? Math.max(240, Math.round(config.stepMs * 0.85))
     : config.stepMs
 
-  // Trigger opening note gently right away, then schedule steady steps
   playBgmStep(ctx, config)
   bgmTimerId = window.setInterval(() => {
     const activeCtx = sharedAudioCtx
@@ -385,48 +773,91 @@ function startProceduralBgm(themeId: BgmThemeId, volume: number, isTimeCritical:
   }, stepIntervalMs)
 }
 
-function syncBgmChannel(themeId: BgmThemeId, enabled: boolean, volume: number, isTimeCritical: boolean): void {
+function syncBgmChannel(
+  themeId: BgmThemeId,
+  enabled: boolean,
+  volume: number,
+  isTimeCritical: boolean,
+): void {
   const safeVol = clampUnit(volume)
   if (!enabled || safeVol <= 0.01) {
-    stopCustomAudioElement()
+    stopStreamingBgm(260)
     stopProceduralBgm()
     return
   }
 
   if (!isAudioUnlocked) return
 
-  const customUrl = customBgmRegistry.get(themeId)
-  if (customUrl && typeof Audio !== 'undefined') {
+  const resolved = resolveBgmPlaylist(themeId, isTimeCritical)
+  const validEntries = resolved.entries.filter((entry) => Boolean(entry.url))
+
+  if (validEntries.length > 0 && typeof Audio !== 'undefined') {
+    const trackIdx = resolved.isTimeAttack ? 0 : getTrackIndexForTheme(themeId, validEntries.length)
+    const entry = validEntries[trackIdx]
+    const streamKey = `${resolved.isTimeAttack ? 'time_attack' : themeId}:${entry.url}`
+    const targetHtmlVol = computeTargetBgmHtmlVolume(safeVol)
+
     stopProceduralBgm()
-    if (activeCustomAudio && activeCustomTheme === themeId) {
-      activeCustomAudio.volume = safeVol * 0.65
-      activeCustomAudio.playbackRate = isTimeCritical ? 1.08 : 1.0
+
+    if (activeBgmAudio && activeBgmStreamKey === streamKey && activeBgmUrl === entry.url) {
+      fadeHtmlAudio(activeBgmAudio, targetHtmlVol, 180)
+      activeBgmAudio.playbackRate = resolved.isTimeAttack ? 1.0 : isTimeCritical ? 1.08 : 1.0
       return
     }
-    stopCustomAudioElement()
 
-    const audio = new Audio(customUrl)
-    audio.loop = true
-    audio.volume = safeVol * 0.65
-    audio.playbackRate = isTimeCritical ? 1.08 : 1.0
-    activeCustomAudio = audio
-    activeCustomTheme = themeId
+    // Smooth crossfade out of previous BGM track
+    stopStreamingBgm(450)
 
-    void audio.play().catch(() => {
-      // Automatic fallback to procedural cozy BGM if custom file is missing or blocked
-      if (activeCustomAudio === audio) {
-        stopCustomAudioElement()
-        startProceduralBgm(themeId, safeVol, isTimeCritical)
+    const audio = new Audio(entry.url)
+    audio.preload = 'auto'
+    audio.loop = validEntries.length <= 1
+    audio.volume = 0.001
+    audio.playbackRate = resolved.isTimeAttack ? 1.0 : isTimeCritical ? 1.08 : 1.0
+
+    // Auto-advance multi-track playlists (e.g. Làng Quê Việt Nam's 5 authentic tracks)
+    if (validEntries.length > 1) {
+      audio.onended = () => {
+        if (activeBgmAudio !== audio) return
+        const nextIdx = (trackIdx + 1) % validEntries.length
+        bgmTrackIndexByTheme.set(themeId, nextIdx)
+        if (desiredEnvironment) {
+          syncAudioEnvironment(desiredEnvironment)
+        }
       }
-    })
+    }
+
+    activeBgmAudio = audio
+    activeBgmUrl = entry.url
+    activeBgmStreamKey = streamKey
+
+    void audio
+      .play()
+      .then(() => {
+        if (activeBgmAudio === audio) {
+          fadeHtmlAudio(audio, targetHtmlVol, 650)
+        }
+      })
+      .catch(() => {
+        // Automatic fallback to procedural cozy BGM if studio file fails or is blocked
+        if (activeBgmAudio === audio) {
+          stopStreamingBgm(0)
+          startProceduralBgm(themeId, safeVol, isTimeCritical)
+        }
+      })
     return
   }
 
-  stopCustomAudioElement()
+  stopStreamingBgm(260)
   startProceduralBgm(themeId, safeVol, isTimeCritical)
 }
 
-function playAmbienceAccent(ctx: AudioContext, destination: AudioNode, accent: AmbienceAccentType): void {
+// ── Ambience Channel (Real Studio Beds + Secondary Companion Layer + Real Accents) ──
+
+function playProceduralAmbienceAccent(
+  ctx: AudioContext,
+  destination: AudioNode,
+  accent: AmbienceAccentType,
+): void {
   if (ctx.state !== 'running') return
   const now = ctx.currentTime
 
@@ -539,7 +970,23 @@ function playAmbienceAccent(ctx: AudioContext, destination: AudioNode, accent: A
   }
 }
 
-function stopAmbience(): void {
+function stopStreamingAmbience(fadeOutMs = 260): void {
+  if (activeAmbienceAccentUrlTimerId !== null && typeof window !== 'undefined') {
+    window.clearInterval(activeAmbienceAccentUrlTimerId)
+    activeAmbienceAccentUrlTimerId = null
+  }
+  if (activeAmbienceAudio) {
+    disposeHtmlAudio(activeAmbienceAudio, fadeOutMs)
+    activeAmbienceAudio = null
+  }
+  if (activeAmbienceSecondaryAudio) {
+    disposeHtmlAudio(activeAmbienceSecondaryAudio, fadeOutMs)
+    activeAmbienceSecondaryAudio = null
+  }
+  activeAmbienceStreamKey = null
+}
+
+function stopProceduralAmbience(): void {
   if (ambienceAccentTimerId !== null && typeof window !== 'undefined') {
     window.clearInterval(ambienceAccentTimerId)
     ambienceAccentTimerId = null
@@ -563,21 +1010,20 @@ function stopAmbience(): void {
   ambienceLfo = null
   ambienceLfoGain = null
   ambienceFilter = null
-  activeAmbienceTheme = null
+  activeProceduralAmbienceTheme = null
 
   if (sharedAudioCtx && ambienceBusGain) {
     ambienceBusGain.gain.setTargetAtTime(0.0001, sharedAudioCtx.currentTime, 0.08)
   }
 }
 
-function syncAmbienceChannel(themeId: BgmThemeId, enabled: boolean, volume: number): void {
-  const safeVol = clampUnit(volume)
-  if (!enabled || safeVol <= 0.01) {
-    stopAmbience()
-    return
-  }
+function stopAmbience(): void {
+  stopStreamingAmbience(240)
+  stopProceduralAmbience()
+}
 
-  if (!isAudioUnlocked || typeof window === 'undefined') return
+function startProceduralAmbience(themeId: BgmThemeId, safeVol: number): void {
+  if (typeof window === 'undefined') return
   const ctx = getAudioContext()
   if (!ctx) return
 
@@ -590,16 +1036,16 @@ function syncAmbienceChannel(themeId: BgmThemeId, enabled: boolean, volume: numb
 
   const targetGain = Math.max(
     0.0001,
-    safeVol * AMBIENCE_MASTER_SCALE * config.ambienceGainScale,
+    safeVol * AMBIENCE_SYNTH_MASTER_SCALE * config.ambienceGainScale,
   )
 
-  if (activeAmbienceTheme === themeId && ambienceNoiseSource) {
+  if (activeProceduralAmbienceTheme === themeId && ambienceNoiseSource) {
     ambienceBusGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.2)
     return
   }
 
-  stopAmbience()
-  activeAmbienceTheme = themeId
+  stopProceduralAmbience()
+  activeProceduralAmbienceTheme = themeId
   ambienceBusGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.25)
 
   const noise = ctx.createBufferSource()
@@ -633,9 +1079,153 @@ function syncAmbienceChannel(themeId: BgmThemeId, enabled: boolean, volume: numb
 
   ambienceAccentTimerId = window.setInterval(() => {
     if (!sharedAudioCtx || !ambienceBusGain || sharedAudioCtx.state !== 'running') return
-    playAmbienceAccent(sharedAudioCtx, ambienceBusGain, config.ambienceAccent)
+    playProceduralAmbienceAccent(sharedAudioCtx, ambienceBusGain, config.ambienceAccent)
   }, config.ambienceAccentIntervalMs)
 }
+
+function triggerRealAmbienceAccent(spec: AmbienceAccentSpec, ambienceVolume: number): void {
+  if (!spec.url || ambienceVolume <= 0.01) return
+  const ctx = getAudioContext()
+  if (!ctx || ctx.state !== 'running') return
+
+  const targetGain = clampUnit(ambienceVolume) * AMBIENCE_ACCENT_MASTER_SCALE * spec.gainScale
+  const cached = decodedBufferCache.get(spec.url)
+  if (cached) {
+    playDecodedBufferOneShot(ctx, cached, { gain: targetGain })
+    return
+  }
+
+  void loadDecodedBuffer(spec.url).then((decoded) => {
+    if (!decoded || !desiredEnvironment?.settings.ambienceEnabled) return
+    const activeCtx = sharedAudioCtx
+    if (!activeCtx || activeCtx.state !== 'running') return
+    playDecodedBufferOneShot(activeCtx, decoded, { gain: targetGain })
+  })
+}
+
+function syncAmbienceChannel(
+  themeId: BgmThemeId,
+  mapId: MapId,
+  enabled: boolean,
+  volume: number,
+): void {
+  const safeVol = clampUnit(volume)
+  if (!enabled || safeVol <= 0.01) {
+    stopAmbience()
+    return
+  }
+
+  if (!isAudioUnlocked || typeof window === 'undefined') return
+
+  const catalog = AMBIENCE_CATALOG[themeId]
+  const validBeds = catalog.beds.filter((bed) => Boolean(bed.url))
+
+  if (validBeds.length > 0 && typeof Audio !== 'undefined') {
+    const savedIdx = ambienceTrackIndexByTheme.get(themeId) ?? 0
+    const bedIdx = ((savedIdx % validBeds.length) + validBeds.length) % validBeds.length
+    const primaryBed = validBeds[bedIdx]
+    const shouldPlaySecondary = Boolean(
+      catalog.secondaryBed?.url && catalog.secondaryBedMaps?.includes(mapId),
+    )
+    const streamKey = `${themeId}:${mapId}:${primaryBed.url}:${shouldPlaySecondary ? 'sec' : 'pri'}`
+    const targetPrimaryVol = safeVol * AMBIENCE_HTML_AUDIO_MAX_GAIN * catalog.bedGainScale
+    const targetSecondaryVol = targetPrimaryVol * AMBIENCE_SECONDARY_RELATIVE_GAIN
+
+    stopProceduralAmbience()
+
+    if (activeAmbienceAudio && activeAmbienceStreamKey === streamKey) {
+      fadeHtmlAudio(activeAmbienceAudio, targetPrimaryVol, 180)
+      if (activeAmbienceSecondaryAudio) {
+        fadeHtmlAudio(activeAmbienceSecondaryAudio, targetSecondaryVol, 180)
+      }
+      return
+    }
+
+    stopStreamingAmbience(420)
+
+    const primaryAudio = new Audio(primaryBed.url)
+    primaryAudio.preload = 'auto'
+    primaryAudio.loop = validBeds.length <= 1
+    primaryAudio.volume = 0.001
+
+    if (validBeds.length > 1) {
+      primaryAudio.onended = () => {
+        if (activeAmbienceAudio !== primaryAudio) return
+        const nextIdx = (bedIdx + 1) % validBeds.length
+        ambienceTrackIndexByTheme.set(themeId, nextIdx)
+        if (desiredEnvironment) {
+          syncAudioEnvironment(desiredEnvironment)
+        }
+      }
+    }
+
+    activeAmbienceAudio = primaryAudio
+    activeAmbienceStreamKey = streamKey
+
+    void primaryAudio
+      .play()
+      .then(() => {
+        if (activeAmbienceAudio === primaryAudio) {
+          fadeHtmlAudio(primaryAudio, targetPrimaryVol, 700)
+        }
+      })
+      .catch(() => {
+        if (activeAmbienceAudio === primaryAudio) {
+          stopStreamingAmbience(0)
+          startProceduralAmbience(themeId, safeVol)
+        }
+      })
+
+    // Companion continuous ambient layer (e.g. crackling stone braziers on Autumn & Garden)
+    if (shouldPlaySecondary && catalog.secondaryBed?.url) {
+      const secondaryAudio = new Audio(catalog.secondaryBed.url)
+      secondaryAudio.preload = 'auto'
+      secondaryAudio.loop = true
+      secondaryAudio.volume = 0.001
+      activeAmbienceSecondaryAudio = secondaryAudio
+
+      void secondaryAudio
+        .play()
+        .then(() => {
+          if (activeAmbienceSecondaryAudio === secondaryAudio) {
+            fadeHtmlAudio(secondaryAudio, targetSecondaryVol, 850)
+          }
+        })
+        .catch(() => {
+          if (activeAmbienceSecondaryAudio === secondaryAudio) {
+            disposeHtmlAudio(secondaryAudio, 0)
+            activeAmbienceSecondaryAudio = null
+          }
+        })
+    }
+
+    // Periodic real atmospheric accents (ocean bubbles, winter chimes, steam, VN flute/dan moi/rooster)
+    const validAccents = catalog.accents.filter((item) => Boolean(item.url))
+    if (validAccents.length > 0) {
+      // Pre-warm the theme's accents silently in background
+      for (const acc of validAccents) {
+        void loadDecodedBuffer(acc.url)
+      }
+      activeAmbienceAccentIndex = 0
+      activeAmbienceAccentUrlTimerId = window.setInterval(() => {
+        if (!desiredEnvironment?.settings.ambienceEnabled) return
+        const currentVol = clampUnit(desiredEnvironment.settings.ambienceVolume)
+        if (currentVol <= 0.01) return
+        const chosen = validAccents[activeAmbienceAccentIndex % validAccents.length]
+        activeAmbienceAccentIndex += 1
+        triggerRealAmbienceAccent(chosen, currentVol)
+      }, catalog.accentIntervalMs)
+    }
+
+    return
+  }
+
+  // Worlds without a dedicated ambience MP3 (e.g. `whimsy`) use soft procedural atmosphere
+  stopStreamingAmbience(240)
+  startProceduralAmbience(themeId, safeVol)
+}
+
+// ── Public Lifecycle & Preview APIs ──
 
 /**
  * Synchronizes both BGM and Ambience channels with the active screen, map, urgency state,
@@ -645,19 +1235,42 @@ export function syncAudioEnvironment(env: AudioEnvironmentState): void {
   desiredEnvironment = env
   const themeId = resolveBgmThemeForContext(env.screen, env.mapId)
   syncBgmChannel(themeId, env.settings.bgmEnabled, env.settings.bgmVolume, env.isTimeCritical)
-  syncAmbienceChannel(themeId, env.settings.ambienceEnabled, env.settings.ambienceVolume)
+  syncAmbienceChannel(
+    themeId,
+    env.mapId,
+    env.settings.ambienceEnabled,
+    env.settings.ambienceVolume,
+  )
 }
 
-/** Stops all active background music and ambient soundscapes cleanly. */
+function stopActivePreview(): void {
+  if (activePreviewStopTimerId !== null && typeof window !== 'undefined') {
+    window.clearTimeout(activePreviewStopTimerId)
+    activePreviewStopTimerId = null
+  }
+  if (activePreviewAudio) {
+    disposeHtmlAudio(activePreviewAudio, 120)
+    activePreviewAudio = null
+  }
+}
+
+/** Stops all active background music, previews, and ambient soundscapes cleanly. */
 export function stopAllMusicAndAmbience(): void {
-  stopCustomAudioElement()
+  if (bgmDuckRestoreTimerId !== null && typeof window !== 'undefined') {
+    window.clearTimeout(bgmDuckRestoreTimerId)
+    bgmDuckRestoreTimerId = null
+  }
+  bgmDuckMultiplier = 1.0
+  stopActivePreview()
+  stopStreamingBgm(0)
   stopProceduralBgm()
-  stopAmbience()
+  stopStreamingAmbience(0)
+  stopProceduralAmbience()
 }
 
 /**
  * Installs one-time global gesture listeners to satisfy browser Web Audio autoplay rules.
- * Once the player clicks or presses any key, BGM & Ambience smoothly fade in.
+ * Once the player clicks or presses any key, BGM & Ambience fade in and core SFX decode eagerly.
  */
 export function initAudioUnlockListeners(): () => void {
   if (typeof window === 'undefined' || !getAudioContextConstructor()) {
@@ -671,6 +1284,7 @@ export function initAudioUnlockListeners(): () => void {
 
   const handleUnlock = () => {
     isAudioUnlocked = true
+    preloadCoreSfxBuffers()
     const ctx = getAudioContext()
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume().then(() => {
@@ -696,11 +1310,51 @@ export function initAudioUnlockListeners(): () => void {
   }
 }
 
-/** Plays a brief 4-note sample of a BGM theme for the SettingsModal "Thử" button. */
+/** Plays a brief 3-second studio BGM preview (with procedural fallback) for SettingsModal. */
 export function previewBgmTheme(themeId: BgmThemeId, volume: number): void {
   const safeVol = clampUnit(volume)
   if (safeVol <= 0.01) return
   isAudioUnlocked = true
+  stopActivePreview()
+
+  const resolved = resolveBgmPlaylist(themeId, false)
+  const validEntries = resolved.entries.filter((entry) => Boolean(entry.url))
+
+  if (validEntries.length > 0 && typeof Audio !== 'undefined' && typeof window !== 'undefined') {
+    const idx = getTrackIndexForTheme(themeId, validEntries.length)
+    const entry = validEntries[idx]
+    const preview = new Audio(entry.url)
+    preview.volume = 0.001
+    activePreviewAudio = preview
+
+    duckBgmTemporarily(3300, 0.12)
+
+    void preview
+      .play()
+      .then(() => {
+        if (activePreviewAudio !== preview) return
+        fadeHtmlAudio(preview, safeVol * BGM_HTML_AUDIO_MAX_GAIN, 250)
+        activePreviewStopTimerId = window.setTimeout(() => {
+          if (activePreviewAudio === preview) {
+            disposeHtmlAudio(preview, 350)
+            activePreviewAudio = null
+          }
+          activePreviewStopTimerId = null
+        }, 2800)
+      })
+      .catch(() => {
+        if (activePreviewAudio === preview) {
+          activePreviewAudio = null
+        }
+        playSynthesizedBgmPreview(themeId, safeVol)
+      })
+    return
+  }
+
+  playSynthesizedBgmPreview(themeId, safeVol)
+}
+
+function playSynthesizedBgmPreview(themeId: BgmThemeId, safeVol: number): void {
   const ctx = getAudioContext()
   if (!ctx) return
 
@@ -724,9 +1378,69 @@ export function previewBgmTheme(themeId: BgmThemeId, volume: number): void {
   })
 }
 
+/** Plays a brief 2.8-second sample of the active world's ambient soundscape + accent. */
+export function previewAmbienceTheme(
+  themeId: BgmThemeId,
+  mapId: MapId,
+  volume: number,
+): void {
+  const safeVol = clampUnit(volume)
+  if (safeVol <= 0.01) return
+  isAudioUnlocked = true
+  stopActivePreview()
+
+  const catalog = AMBIENCE_CATALOG[themeId]
+  const validBeds = catalog.beds.filter((bed) => Boolean(bed.url))
+  const validAccents = catalog.accents.filter((acc) => Boolean(acc.url))
+
+  // Also trigger the world's signature atmospheric accent (e.g., bamboo flute / bubbles / chimes)
+  if (validAccents.length > 0) {
+    triggerRealAmbienceAccent(validAccents[0], Math.min(1, safeVol * 1.15))
+  }
+
+  if (validBeds.length > 0 && typeof Audio !== 'undefined' && typeof window !== 'undefined') {
+    const bed =
+      catalog.secondaryBed?.url && catalog.secondaryBedMaps?.includes(mapId)
+        ? catalog.secondaryBed
+        : validBeds[0]
+    const preview = new Audio(bed.url)
+    preview.volume = 0.001
+    activePreviewAudio = preview
+
+    void preview
+      .play()
+      .then(() => {
+        if (activePreviewAudio !== preview) return
+        fadeHtmlAudio(preview, safeVol * AMBIENCE_HTML_AUDIO_MAX_GAIN * 1.25, 250)
+        activePreviewStopTimerId = window.setTimeout(() => {
+          if (activePreviewAudio === preview) {
+            disposeHtmlAudio(preview, 350)
+            activePreviewAudio = null
+          }
+          activePreviewStopTimerId = null
+        }, 2400)
+      })
+      .catch(() => {
+        if (activePreviewAudio === preview) {
+          activePreviewAudio = null
+        }
+      })
+    return
+  }
+
+  // Procedural accent preview for `whimsy` or headless environments
+  const ctx = getAudioContext()
+  if (ctx) {
+    playProceduralAmbienceAccent(ctx, ctx.destination, BGM_THEMES[themeId].ambienceAccent)
+  }
+}
+
+// ── SFX Engine (Decoded Studio AudioBuffer with Instant Procedural Fallback) ──
+
 /**
  * Triggers a crisp, tactile one-shot sound effect (SFX channel).
- * Safely no-ops when muted or when Web Audio API is unavailable.
+ * Prefers decoded studio `.mp3` buffers for <1ms latency and polyphony,
+ * automatically falling back to procedural Web Audio synth while loading or offline.
  */
 export function playSoundEffect(
   effect: SoundEffectType,
@@ -735,15 +1449,79 @@ export function playSoundEffect(
   options?: SoundEffectOptions,
 ): void {
   if (!enabled || volume <= 0.01) return
+
+  // Enforce clean anti-spam cooldown for rapid mechanical cannon aiming/turret cues
+  const minCooldown = SFX_COOLDOWN_MS[effect]
+  if (minCooldown !== undefined) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const prevMs = lastSfxPlayedAtMs.get(effect) ?? -Infinity
+    if (nowMs - prevMs < minCooldown) return
+    lastSfxPlayedAtMs.set(effect, nowMs)
+  }
+
   const ctx = getAudioContext()
   if (!ctx) return
 
+  const gainScale =
+    options?.gainScale !== undefined
+      ? Math.max(0.05, Math.min(1.5, options.gainScale))
+      : 1.0
+  const safeVol = clampUnit(volume) * gainScale
+  if (effect === 'victory') {
+    duckBgmTemporarily(4200, 0.22)
+  }
+
+  const layers = SFX_CATALOG[effect]
+  const validLayers = layers.filter((layer) => Boolean(layer.url) && !failedBufferUrls.has(layer.url))
+
+  if (validLayers.length > 0) {
+    const allDecoded = validLayers.every((layer) => decodedBufferCache.has(layer.url))
+    if (allDecoded) {
+      const comboIdx = Math.max(
+        0,
+        Math.min(COMBO_PITCH_RATIOS.length - 1, (options?.combo ?? 1) - 1),
+      )
+      const comboRate = COMBO_PITCH_RATIOS[comboIdx]
+      const customRate =
+        options?.playbackRate !== undefined
+          ? Math.max(0.7, Math.min(1.6, options.playbackRate))
+          : 1.0
+
+      for (const layer of validLayers) {
+        const buffer = decodedBufferCache.get(layer.url)
+        if (!buffer) continue
+        playDecodedBufferOneShot(ctx, buffer, {
+          gain: safeVol * SFX_SAMPLE_MASTER_SCALE * layer.gain,
+          delaySec: layer.delaySec,
+          playbackRate: layer.pitchShiftByCombo ? comboRate : customRate,
+        })
+      }
+      return
+    }
+
+    // Warm up uncached SFX buffers in background so subsequent triggers use decoded studio clips
+    for (const layer of validLayers) {
+      if (!decodedBufferCache.has(layer.url)) {
+        void loadDecodedBuffer(layer.url)
+      }
+    }
+  }
+
+  // Instant zero-latency procedural fallback on the very first uncached tap or offline mode
+  playSynthesizedSoundEffect(ctx, effect, safeVol, options)
+}
+
+function playSynthesizedSoundEffect(
+  ctx: AudioContext,
+  effect: SoundEffectType,
+  safeVol: number,
+  options?: SoundEffectOptions,
+): void {
   const now = ctx.currentTime
-  const v = clampUnit(volume) * SFX_MASTER_SCALE
+  const v = safeVol * SFX_SYNTH_MASTER_SCALE
 
   switch (effect) {
     case 'uiClick': {
-      // Soft tactile wood/parchment button click
       playFilteredTone(ctx, ctx.destination, {
         type: 'triangle',
         startFreq: 540,
@@ -758,7 +1536,6 @@ export function playSoundEffect(
     }
 
     case 'uiOpen': {
-      // Storybook page turn flutter + soft chime
       playNoiseBurst(ctx, ctx.destination, {
         startTime: now,
         duration: 0.085,
@@ -780,7 +1557,6 @@ export function playSoundEffect(
     }
 
     case 'mapSwitch': {
-      // Breezy 3-note ascending harp flourish when flipping worlds
       const notes = [440, 554.37, 659.25]
       notes.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {
@@ -797,7 +1573,6 @@ export function playSoundEffect(
     }
 
     case 'select': {
-      // Tactile revolver ammo wheel click + bright confirmation ping
       playFilteredTone(ctx, ctx.destination, {
         type: 'triangle',
         startFreq: 680,
@@ -810,8 +1585,97 @@ export function playSoundEffect(
       break
     }
 
-    case 'fire': {
-      // Warm cannon barrel thump + parabolic arcane whoosh
+    case 'cannonLoad': {
+      playNoiseBurst(ctx, ctx.destination, {
+        startTime: now,
+        duration: 0.14,
+        filterType: 'bandpass',
+        startFreq: 720,
+        endFreq: 340,
+        q: 1.8,
+        gainPeak: v * 0.34,
+      })
+      playFilteredTone(ctx, ctx.destination, {
+        type: 'sine',
+        startFreq: 210,
+        endFreq: 110,
+        startTime: now + 0.08,
+        duration: 0.09,
+        gainPeak: v * 0.48,
+      })
+      break
+    }
+
+    case 'cannonMove':
+    case 'cannonMoveShift': {
+      playNoiseBurst(ctx, ctx.destination, {
+        startTime: now,
+        duration: effect === 'cannonMove' ? 0.18 : 0.09,
+        filterType: 'lowpass',
+        startFreq: 520,
+        endFreq: 280,
+        q: 1.2,
+        gainPeak: v * 0.28,
+      })
+      break
+    }
+
+    case 'cannonAim':
+    case 'cannonAimTick': {
+      playFilteredTone(ctx, ctx.destination, {
+        type: 'triangle',
+        startFreq: effect === 'cannonAim' ? 840 : 1080,
+        endFreq: 520,
+        startTime: now,
+        duration: 0.036,
+        attackSec: 0.004,
+        gainPeak: v * 0.26,
+        lowpassHz: 2200,
+      })
+      break
+    }
+
+    case 'cannonLock': {
+      playFilteredTone(ctx, ctx.destination, {
+        type: 'triangle',
+        startFreq: 920,
+        endFreq: 1240,
+        startTime: now,
+        duration: 0.055,
+        attackSec: 0.004,
+        gainPeak: v * 0.38,
+      })
+      break
+    }
+
+    case 'cannonWhistleLaunch': {
+      playFilteredTone(ctx, ctx.destination, {
+        type: 'sine',
+        startFreq: 420,
+        endFreq: 980,
+        startTime: now,
+        duration: 0.22,
+        attackSec: 0.02,
+        gainPeak: v * 0.28,
+      })
+      break
+    }
+
+    case 'cannonWhistleFall': {
+      playFilteredTone(ctx, ctx.destination, {
+        type: 'sine',
+        startFreq: 860,
+        endFreq: 320,
+        startTime: now,
+        duration: 0.2,
+        attackSec: 0.015,
+        gainPeak: v * 0.28,
+      })
+      break
+    }
+
+    case 'fire':
+    case 'cannonFireClassic': {
       playFilteredTone(ctx, ctx.destination, {
         type: 'sine',
         startFreq: 165,
@@ -843,7 +1707,6 @@ export function playSoundEffect(
     }
 
     case 'impact': {
-      // Crystalline rune chime climbing a pentatonic scale with consecutive combo streak
       const comboIdx = Math.max(
         0,
         Math.min(COMBO_PENTATONIC_HZ.length - 1, (options?.combo ?? 1) - 1),
@@ -870,7 +1733,6 @@ export function playSoundEffect(
     }
 
     case 'digitComplete': {
-      // Golden shimmer chord celebrating a completed 9/9 digit
       const chord = [523.25, 659.25, 783.99, 1046.5]
       chord.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {
@@ -886,7 +1748,6 @@ export function playSoundEffect(
     }
 
     case 'erase': {
-      // Soft brush dust sweep when clearing a cell
       playNoiseBurst(ctx, ctx.destination, {
         startTime: now,
         duration: 0.14,
@@ -908,7 +1769,6 @@ export function playSoundEffect(
     }
 
     case 'error': {
-      // Muted warm low stone thud (non-fatiguing tactile feedback)
       playFilteredTone(ctx, ctx.destination, {
         type: 'triangle',
         startFreq: 165,
@@ -931,7 +1791,6 @@ export function playSoundEffect(
     }
 
     case 'islandAscend': {
-      // Majestic warm rising harmonic swell as the restored floating island ascends
       const swell = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99]
       swell.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {
@@ -948,7 +1807,6 @@ export function playSoundEffect(
     }
 
     case 'stampDrop': {
-      // Sparkling chime cascade when the PvZ collectible stamp floats into view
       const sparkles = [783.99, 987.77, 1174.66, 1567.98]
       sparkles.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {
@@ -964,7 +1822,6 @@ export function playSoundEffect(
     }
 
     case 'stampClaim': {
-      // Iconic wooden postal seal THUMP! + parchment rustle + bright sparkle triad
       playFilteredTone(ctx, ctx.destination, {
         type: 'sine',
         startFreq: 145,
@@ -999,7 +1856,6 @@ export function playSoundEffect(
     }
 
     case 'countdownTick': {
-      // Crisp wooden metronome tick during final 10 seconds of Time Attack
       playFilteredTone(ctx, ctx.destination, {
         type: 'triangle',
         startFreq: 960,
@@ -1013,7 +1869,6 @@ export function playSoundEffect(
     }
 
     case 'victory': {
-      // Warm storybook triumph fanfare arpeggio
       const notes = [523.25, 659.25, 783.99, 987.77, 1046.5]
       notes.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {
@@ -1030,7 +1885,6 @@ export function playSoundEffect(
     }
 
     case 'defeat': {
-      // Soft melancholy descending cadence (warm & non-jarring)
       const notes = [392.0, 349.23, 311.13, 261.63]
       notes.forEach((freq, idx) => {
         playFilteredTone(ctx, ctx.destination, {

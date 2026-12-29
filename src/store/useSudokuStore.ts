@@ -16,6 +16,7 @@ import { isBoardComplete, isValidMove } from '../game/sudoku/sudokuValidator'
 import type { CellPosition, CellValue, SudokuBoard } from '../game/sudoku/types'
 import { getCachedSettings } from '../services/settingsService'
 import {
+  playCannonFireEffect,
   playSoundEffect,
   type SoundEffectOptions,
   type SoundEffectType,
@@ -123,6 +124,12 @@ export const useSudokuStore = create<SudokuState>((set, get) => ({
       ) {
         return { selectedCell: null, errorMsg: null }
       }
+      if (position) {
+        const target = state.board[position.row]?.[position.col]
+        if (target && !target.isGiven && target.value === null) {
+          triggerSfx('cannonLock', { gainScale: 0.85 })
+        }
+      }
       return { selectedCell: position, errorMsg: null }
     }),
 
@@ -135,7 +142,12 @@ export const useSudokuStore = create<SudokuState>((set, get) => ({
     }
   },
 
-  toggleAmmoWheel: () => set((state) => ({ isAmmoWheelOpen: !state.isAmmoWheelOpen })),
+  toggleAmmoWheel: () =>
+    set((state) => {
+      const nextOpen = !state.isAmmoWheelOpen
+      triggerSfx(nextOpen ? 'cannonMoveShift' : 'uiClick')
+      return { isAmmoWheelOpen: nextOpen }
+    }),
   setAmmoWheelOpen: (isOpen) => set({ isAmmoWheelOpen: isOpen }),
 
   clearError: () => set({ errorMsg: null }),
@@ -173,7 +185,8 @@ export const useSudokuStore = create<SudokuState>((set, get) => ({
       return
     }
 
-    triggerSfx('fire')
+    const { sfxEnabled, sfxVolume } = getCachedSettings()
+    playCannonFireEffect(sfxEnabled, sfxVolume)
     set({
       firingTarget: position,
       selectedCell: position,

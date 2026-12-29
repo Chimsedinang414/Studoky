@@ -29,6 +29,8 @@ import { useFrame } from '@react-three/fiber'
 import { QuadraticBezierLine, RoundedBox } from '@react-three/drei'
 import { useSudokuStore } from '../../store/useSudokuStore'
 import { useAppStore } from '../../store/useAppStore'
+import { getCachedSettings } from '../../services/settingsService'
+import { playSoundEffect } from '../../services/soundService'
 import { gridToWorld } from '../board/boardConfig'
 import {
   CANNON_MOUNT_POS,
@@ -386,6 +388,8 @@ export default function Cannon3D() {
   const setAmmoWheelOpen = useSudokuStore((s) => s.setAmmoWheelOpen)
   const firingTarget = useSudokuStore((s) => s.firingTarget)
   const hoveredCell = useSudokuStore((s) => s.hoveredCell)
+  const isWon = useSudokuStore((s) => s.isWon)
+  const isLost = useSudokuStore((s) => s.isLost)
 
   const selectedMap = useAppStore((s) => s.selectedMap) ?? 'winter'
   const showTrajectory = useAppStore((s) => s.settings.showTrajectory)
@@ -399,6 +403,7 @@ export default function Cannon3D() {
   const gemLightRef = useRef<PointLight>(null)
 
   const recoilRef = useRef(0)
+  const prevAimRef = useRef<{ yaw: number; elev: number; wasShootable: boolean } | null>(null)
 
   const woodTex = useMemo(() => getWoodTextures('plank'), [])
   const masonryTex = useMemo(() => getMasonryTextures(selectedMap), [selectedMap])
@@ -436,7 +441,7 @@ export default function Cannon3D() {
     }
   }, [firingTarget])
 
-  // Compute yaw, pitch, and parabolic trajectory from Front-Bottom corner pivot
+  // Compute yaw, pitch, parabolic trajectory & tactile mechanical turret/aim SFX
   useEffect(() => {
     if (activeTarget) {
       const [tx, ty, tz] = gridToWorld(activeTarget.row, activeTarget.col)
@@ -448,10 +453,52 @@ export default function Cannon3D() {
         mid: solution.midPos,
         end: solution.targetPos,
       })
+
+      // Trigger subtle mechanical aiming & target-lock SFX on pointer sweep (never during firing or match end)
+      if (!firingTarget && !isWon && !isLost) {
+        const { sfxEnabled, sfxVolume } = getCachedSettings()
+        const cell = useSudokuStore.getState().board[activeTarget.row]?.[activeTarget.col]
+        const isShootable = Boolean(cell && !cell.isGiven && cell.value === null)
+        const prev = prevAimRef.current
+        const deltaAngle = prev
+          ? Math.abs(solution.yaw - prev.yaw) + Math.abs(solution.elevationAngle - prev.elev)
+          : 0.25
+        const pitchRate = 0.96 + ((activeTarget.row + activeTarget.col) / 16) * 0.12
+
+        if (deltaAngle > 0.36) {
+          playSoundEffect('cannonMove', sfxEnabled, sfxVolume, {
+            gainScale: 0.72,
+            playbackRate: pitchRate,
+          })
+        } else if (deltaAngle > 0.16) {
+          playSoundEffect('cannonAim', sfxEnabled, sfxVolume, {
+            gainScale: 0.72,
+            playbackRate: pitchRate,
+          })
+        } else if (deltaAngle > 0.01) {
+          playSoundEffect('cannonAimTick', sfxEnabled, sfxVolume, {
+            gainScale: 0.65,
+            playbackRate: pitchRate,
+          })
+        }
+
+        if (isShootable && (!prev || !prev.wasShootable)) {
+          playSoundEffect('cannonLock', sfxEnabled, sfxVolume, { gainScale: 0.68 })
+        }
+
+        prevAimRef.current = {
+          yaw: solution.yaw,
+          elev: solution.elevationAngle,
+          wasShootable: isShootable,
+        }
+      }
     } else {
       setAimLine(null)
+      if (prevAimRef.current) {
+        prevAimRef.current = { ...prevAimRef.current, wasShootable: false }
+      }
     }
-  }, [activeTarget])
+  }, [activeTarget, firingTarget, isWon, isLost])
 
   useFrame(({ clock }, delta) => {
     recoilRef.current = MathUtils.damp(recoilRef.current, 0, 14, delta)
