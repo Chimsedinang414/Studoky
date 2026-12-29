@@ -18,6 +18,7 @@ import { preloadGameCanvas } from '../../App'
 import { preloadSeasonalMap } from '../../game/maps/MapRenderer3D'
 import lobbyIntroVideoUrl from '../../services/introdu/merged_intro.mp4?url'
 import { useAppStore } from '../../store/useAppStore'
+import { publicAssetUrl } from '../../utils/publicAssetUrl'
 import { RELIC_CATALOG } from '../../types/collection'
 import {
   AVATAR_OPTIONS,
@@ -473,7 +474,7 @@ export function MainLobbyScreen() {
         {!videoFailed && (
           <LobbyIntroVideoBackdrop
             isActive={isIntroVideoShown}
-            posterUrl="/maps/concepts/vietnam-village.jpg"
+            posterUrl={publicAssetUrl('maps/concepts/vietnam-village.jpg')}
             onFallbackToImage={() => setVideoFailed(true)}
           />
         )}

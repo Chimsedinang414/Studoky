@@ -3,6 +3,8 @@
  * seasonal map selection, difficulty levels, and camera modes.
  */
 
+import { publicAssetUrl } from '../utils/publicAssetUrl'
+
 export type MapId =
   | 'winter'
   | 'spring'
@@ -176,7 +178,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Winter Aurora Sanctuary',
     description:
       'Đảo băng tuyết lơ lửng dưới dải cực quang đêm Giáng Sinh, thắp sáng bởi cây thông lễ hội, cổng xoáy băng lam và hai dòng thác lạnh.',
-    previewImage: '/maps/winter-aurora.jpg',
+    previewImage: publicAssetUrl('maps/winter-aurora.jpg'),
     badge: 'Mùa Đông · Lễ Hội',
     weatherLabel: 'Tuyết rơi & Cực quang',
     accentHex: '#38bdf8',
@@ -189,7 +191,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Verdant Runic Haven',
     description:
       'Thánh địa cỏ cây xanh mướt với vách đá chạm khắc cổ đại, thác nguồn ngọc bích, ngọn lửa linh hồn xanh và cổng phép ngân hà.',
-    previewImage: '/maps/spring-sanctuary.jpg',
+    previewImage: publicAssetUrl('maps/spring-sanctuary.jpg'),
     badge: 'Mùa Xuân · Cổ Ngữ',
     weatherLabel: 'Nắng sớm & Đom đóm phép',
     accentHex: '#2dd4bf',
@@ -202,7 +204,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Golden Amber Isle',
     description:
       'Rừng phong lá đỏ vàng rực rỡ trong nắng chiều mật ong, vách đá khảm pha lê hổ phách ấm áp và vòng xoáy cổng phép hoàng kim.',
-    previewImage: '/maps/autumn-amber.jpg',
+    previewImage: publicAssetUrl('maps/autumn-amber.jpg'),
     badge: 'Mùa Thu · Hoàng Kim',
     weatherLabel: 'Lá phong rơi & Hoàng hôn',
     accentHex: '#f59e0b',
@@ -215,7 +217,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Lotus Bamboo Village',
     description:
       'Sân đình lát gạch đỏ khắc hoa sen vàng giữa lũy tre xanh, ao sen hồng, cổng Tam Quan phát sáng, quán chợ phiên cùng chú trâu con và đàn vịt trắng.',
-    previewImage: '/maps/concepts/vietnam-village.jpg',
+    previewImage: publicAssetUrl('maps/concepts/vietnam-village.jpg'),
     badge: 'Làng Quê · Việt Nam',
     weatherLabel: 'Nắng sớm & Đom đóm đồng quê',
     accentHex: '#d97706',
@@ -228,7 +230,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Sunken Coral Sanctuary',
     description:
       'Thánh địa cổ đại chìm giữa làn nước ngọc lam rực tia nắng xuyên biển, bao quanh bởi xác tàu đắm, rạn san hô phát sáng, 4 sò ngọc trai cùng bé rùa xanh và bạch tuộc tím.',
-    previewImage: '/maps/concepts/ocean-depths.jpg',
+    previewImage: publicAssetUrl('maps/concepts/ocean-depths.jpg'),
     badge: 'Đại Dương · San Hô',
     weatherLabel: 'Bong bóng biển & Tia sáng xuyên nước',
     accentHex: '#06b6d4',
@@ -241,7 +243,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Tiny Dewdrop Garden',
     description:
       'Thế giới thu nhỏ dưới tán cỏ bốn lá, hoa bồ công anh cao vút như cổ thụ, tách trà rêu cổ kính, 4 lọ đom đóm phát sáng cùng chú kiến thám hiểm và bọ rùa đỏ.',
-    previewImage: '/maps/concepts/miniature-garden.jpg',
+    previewImage: publicAssetUrl('maps/concepts/miniature-garden.jpg'),
     badge: 'Vườn Tí Hon · Sương Mai',
     weatherLabel: 'Hạt bồ công anh & Ánh nắng sớm',
     accentHex: '#22c55e',
@@ -254,7 +256,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Sweet Biscuit Citadel',
     description:
       'Bàn cờ bánh quy bơ – sô-cô-la thơm lừng giữa dòng thác sô-cô-la ngọt ngào, núi kem ốc quế pastel, bánh cupcake nến sáng cùng Hiệp sĩ Gấu Dẻo và Bé Marshmallow.',
-    previewImage: '/maps/concepts/candy-kingdom.jpg',
+    previewImage: publicAssetUrl('maps/concepts/candy-kingdom.jpg'),
     badge: 'Bánh Kẹo · Ngọt Ngào',
     weatherLabel: 'Bụi đường sao & Mây kẹo bông',
     accentHex: '#ec4899',
@@ -267,7 +269,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Playroom Block Kingdom',
     description:
       'Sân ghép hình pastel rực rỡ bao quanh bởi đường ray tàu hỏa gỗ, lâu đài khối xếp hình, hộp nhạc cổng xoáy, máy bay giấy cùng Gấu Bông Teddy và Robot dây cót.',
-    previewImage: '/maps/concepts/toy-world.jpg',
+    previewImage: publicAssetUrl('maps/concepts/toy-world.jpg'),
     badge: 'Đồ Chơi · Tuổi Thơ',
     weatherLabel: 'Nắng sớm & Máy bay giấy',
     accentHex: '#f97316',
@@ -280,7 +282,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Volcanic Dino Basin',
     description:
       'Đảo núi lửa phun trào với 2 thác dung nham rực lửa, cổng xương khủng long khổng lồ, tổ trứng bên cây dương xỉ cùng Bé T-Rex xanh và Bé Khủng Long 3 Sừng.',
-    previewImage: '/maps/concepts/prehistoric-era.jpg',
+    previewImage: publicAssetUrl('maps/concepts/prehistoric-era.jpg'),
     badge: 'Tiền Sử · Núi Lửa',
     weatherLabel: 'Tro lửa ấm & Dung nham sáng',
     accentHex: '#ef4444',
@@ -293,7 +295,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Starlight Cosmic Isles',
     description:
       'Đài thiên văn giữa tinh vân ngân hà nối với 4 hành tinh tí hon (rừng xanh, băng tuyết, sa mạc, đại dương) bằng cầu vồng ánh sáng, cùng Cáo Phi Hành Gia và Bé Sao Vàng.',
-    previewImage: '/maps/concepts/tiny-planets.jpg',
+    previewImage: publicAssetUrl('maps/concepts/tiny-planets.jpg'),
     badge: 'Vũ Trụ · Ngân Hà',
     weatherLabel: 'Sao băng & Tinh vân cầu vồng',
     accentHex: '#a855f7',
@@ -306,7 +308,7 @@ export const MAP_CATALOG: Record<MapId, MapMetadata> = {
     subtitle: 'Brass Steampunk Haven',
     description:
       'Thị trấn đồng thau lơ lửng trong nắng chiều với tháp đồng hồ lớn, bánh răng khổng lồ, khinh khí cầu neo bến, cổng điện Tesla cùng Chú Cú Máy và Cún Máy dây cót.',
-    previewImage: '/maps/concepts/clockwork-city.jpg',
+    previewImage: publicAssetUrl('maps/concepts/clockwork-city.jpg'),
     badge: 'Cơ Khí · Steampunk',
     weatherLabel: 'Hơi nước ấm & Hạt đồng sáng',
     accentHex: '#0ea5e9',

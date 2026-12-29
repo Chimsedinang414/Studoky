@@ -10,6 +10,7 @@
  */
 
 import { MAP_CATALOG, type MapId } from '../../../types/gameFlow'
+import { publicAssetUrl } from '../../../utils/publicAssetUrl'
 
 /** Whole-sprite idle deformation done in the vertex shader (breathing, head grazing, tail swish, float, squish). */
 export interface IdleDeformMotion {
@@ -78,7 +79,7 @@ export interface MapLayerSet {
   actors: readonly SpriteActorLayer[]
 }
 
-const LAYERS_ROOT = '/maps/layers'
+const LAYERS_ROOT = publicAssetUrl('maps/layers')
 
 const DUCK_IDLE: IdleDeformMotion = {
   headSide: 'left',

@@ -8,6 +8,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
+import { publicAssetUrl } from '../../utils/publicAssetUrl'
 import { playSoundEffect } from '../../services/soundService'
 import { AVATAR_OPTIONS, MAP_LIST, type AvatarId, type MapMetadata } from '../../types/gameFlow'
 import { AvatarIcon, MapIcon } from '../ui/GameIcons'
@@ -186,7 +187,7 @@ export function AuthScreen() {
       {/* Seamless Full-Bleed Sunlit Floating Village Backdrop */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <img
-          src="/maps/concepts/vietnam-village.jpg"
+          src={publicAssetUrl('maps/concepts/vietnam-village.jpg')}
           alt=""
           aria-hidden="true"
           className="animate-artisan-breathe h-full w-full object-cover opacity-55 blur-[2px] saturate-105"
