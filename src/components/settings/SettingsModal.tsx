@@ -3,30 +3,15 @@
  * harmonized with "The Artisan of Glimmith" hand-inked ivory aesthetic.
  */
 
-import { useState, type ReactNode } from 'react'
 import {
   Check,
   Crosshair,
-  Music,
   RotateCcw,
   Settings,
-  SkipForward,
   SlidersHorizontal,
-  Volume2,
-  VolumeX,
-  Wind,
   X,
 } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
-import { useSudokuStore } from '../../store/useSudokuStore'
-import {
-  cycleNextBgmTrack,
-  getActiveBgmTrackInfo,
-  playSoundEffect,
-  previewAmbienceTheme,
-  previewBgmTheme,
-  resolveBgmThemeForContext,
-} from '../../services/soundService'
 import type { GraphicsQuality } from '../../types/gameFlow'
 
 const QUALITY_OPTIONS: readonly { id: GraphicsQuality; label: string; hint: string }[] = [
@@ -75,133 +60,18 @@ function SettingToggleRow({
   )
 }
 
-function AudioChannelCard({
-  icon,
-  label,
-  description,
-  enabled,
-  volume,
-  ariaLabel,
-  onToggle,
-  onVolumeChange,
-  onPreview,
-}: {
-  icon: ReactNode
-  label: string
-  description: string
-  enabled: boolean
-  volume: number
-  ariaLabel: string
-  onToggle: (next: boolean) => void
-  onVolumeChange: (next: number) => void
-  onPreview?: () => void
-}) {
-  const percent = Math.round(volume * 100)
-
-  return (
-    <div className="space-y-2 rounded-xl border border-[#2b2522]/25 bg-[#fffdf8]/85 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#2b2522]/25 bg-[#f4ead7] text-[#1f6f65]">
-            {icon}
-          </span>
-          <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[#231d19] sm:text-sm">{label}</p>
-            <p className="text-[11px] text-[#5e5147]">{description}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={`Bật hoặc tắt ${label}`}
-          onClick={() => onToggle(!enabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-[1.5px] transition-colors ${
-            enabled
-              ? 'border-[#17594f] bg-[#1f6f65]'
-              : 'border-[#2b2522]/40 bg-[#e5dac5]'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full border border-[#2b2522]/50 bg-[#fffdf7] shadow-sm transition-transform ${
-              enabled ? 'translate-x-5' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
-
-      <div className="flex items-center gap-3 pt-0.5">
-        <span className="text-[11px] font-bold text-[#5e5147]">Âm lượng</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={percent}
-          disabled={!enabled}
-          onChange={(e) => onVolumeChange(Number(e.target.value) / 100)}
-          aria-label={ariaLabel}
-          className="h-2 flex-1 cursor-pointer accent-[#1f6f65] disabled:opacity-40"
-        />
-        <span className="w-9 text-right font-mono text-xs font-extrabold text-[#1f6f65]">
-          {percent}%
-        </span>
-        {onPreview && (
-          <button
-            type="button"
-            disabled={!enabled}
-            onClick={onPreview}
-            className="artisan-btn inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-extrabold disabled:opacity-40"
-          >
-            <Volume2 className="h-3 w-3 text-[#1f6f65]" strokeWidth={2.4} />
-            <span>Thử</span>
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function SettingsModal() {
   const isSettingsOpen = useAppStore((s) => s.isSettingsOpen)
-  const screen = useAppStore((s) => s.screen)
-  const selectedMap = useAppStore((s) => s.selectedMap)
   const settings = useAppStore((s) => s.settings)
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const applyGraphicsQuality = useAppStore((s) => s.applyGraphicsQuality)
   const resetSettings = useAppStore((s) => s.resetSettings)
-  const isTimeCritical = useSudokuStore(
-    (s) =>
-      !s.isWon &&
-      !s.isLost &&
-      s.timeLimitSeconds !== null &&
-      s.timeLimitSeconds - s.elapsedSeconds <= 60,
-  )
-  const [, setTrackRevision] = useState(0)
 
   if (!isSettingsOpen) return null
 
-  const activeThemeId = resolveBgmThemeForContext(screen, selectedMap)
-  const activeTrackInfo = getActiveBgmTrackInfo(
-    activeThemeId,
-    screen === 'game' && isTimeCritical,
-  )
-  const isAnyAudioEnabled =
-    settings.bgmEnabled || settings.ambienceEnabled || settings.sfxEnabled
-
-  const playUiClick = () => {
-    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
-  }
-
   const updateToggleSetting = (patch: Partial<typeof settings>) => {
-    playUiClick()
     updateSettings(patch)
-  }
-
-  const handleCycleTrack = () => {
-    playUiClick()
-    cycleNextBgmTrack(activeThemeId)
-    setTrackRevision((rev) => rev + 1)
   }
 
   return (
@@ -366,83 +236,6 @@ export function SettingsModal() {
             />
           </section>
 
-          {/* Audio Section — 3-Channel Hybrid Mixer (BGM · Ambience · SFX) */}
-          <section className="space-y-2.5 border-t border-[#2b2522]/12 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#7c3aed]">
-                {isAnyAudioEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5" strokeWidth={2.4} />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5" strokeWidth={2.4} />
-                )}
-                <span>Âm Thanh & Nhạc Nền (3 Kênh)</span>
-              </h3>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full border border-[#2b2522]/20 bg-[#fffdf8] px-2.5 py-0.5 text-[10px] font-bold text-[#1f6f65]">
-                  Đang phát: {activeTrackInfo.title}
-                  {activeTrackInfo.trackCount > 1
-                    ? ` (${activeTrackInfo.trackIndex + 1}/${activeTrackInfo.trackCount})`
-                    : ''}
-                </span>
-                {activeTrackInfo.trackCount > 1 && !activeTrackInfo.isTimeAttack && (
-                  <button
-                    type="button"
-                    disabled={!settings.bgmEnabled}
-                    onClick={handleCycleTrack}
-                    title="Chuyển sang bản nhạc tiếp theo của hòn đảo này"
-                    className="artisan-btn inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-extrabold disabled:opacity-40"
-                  >
-                    <SkipForward className="h-2.5 w-2.5 text-[#1f6f65]" strokeWidth={2.5} />
-                    <span>Đổi bài</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <AudioChannelCard
-              icon={<Music className="h-3.5 w-3.5" strokeWidth={2.4} />}
-              label="Nhạc Nền (BGM)"
-              description={`${activeTrackInfo.title} — ${activeTrackInfo.author} (${activeTrackInfo.license})`}
-              enabled={settings.bgmEnabled}
-              volume={settings.bgmVolume}
-              ariaLabel="Âm lượng nhạc nền"
-              onToggle={(val) => updateToggleSetting({ bgmEnabled: val })}
-              onVolumeChange={(val) => updateSettings({ bgmVolume: val })}
-              onPreview={() => previewBgmTheme(activeThemeId, settings.bgmVolume)}
-            />
-
-            <AudioChannelCard
-              icon={<Wind className="h-3.5 w-3.5" strokeWidth={2.4} />}
-              label="Âm Thanh Môi Trường (Ambience)"
-              description="Gió mây, suối tre, bong bóng biển, lửa trại & tiếng đồng hồ cơ khí"
-              enabled={settings.ambienceEnabled}
-              volume={settings.ambienceVolume}
-              ariaLabel="Âm lượng môi trường"
-              onToggle={(val) => updateToggleSetting({ ambienceEnabled: val })}
-              onVolumeChange={(val) => updateSettings({ ambienceVolume: val })}
-              onPreview={() =>
-                previewAmbienceTheme(activeThemeId, selectedMap, settings.ambienceVolume)
-              }
-            />
-
-            <AudioChannelCard
-              icon={<Volume2 className="h-3.5 w-3.5" strokeWidth={2.4} />}
-              label="Hiệu Ứng Tương Tác & Súng Cối (SFX)"
-              description="Xoay pháo, ngắm khóa mục tiêu, nạp đạn, khai hỏa vòng cung, combo cổ ngữ & đóng dấu tem"
-              enabled={settings.sfxEnabled}
-              volume={settings.sfxVolume}
-              ariaLabel="Âm lượng hiệu ứng"
-              onToggle={(val) => updateToggleSetting({ sfxEnabled: val })}
-              onVolumeChange={(val) => updateSettings({ sfxVolume: val })}
-              onPreview={() => playSoundEffect('fire', true, settings.sfxVolume)}
-            />
-
-            <p className="rounded-lg border border-[#2b2522]/15 bg-[#f4ead7]/60 px-3 py-2 text-[10px] leading-relaxed text-[#5e5147]">
-              <strong className="text-[#251f1c]">Bản quyền âm thanh:</strong> Nhạc nền bởi Kevin
-              MacLeod (incompetech.com — CC BY 4.0), OpenGameArt (CC BY 3.0), Freesound (CC0 / CC
-              BY 4.0) &amp; hiệu ứng bởi Mixkit Free Sound Effects License.
-            </p>
-          </section>
         </div>
 
         {/* Parchment Footer */}

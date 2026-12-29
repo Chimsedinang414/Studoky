@@ -11,13 +11,7 @@ import AuthScreen from './components/auth/AuthScreen'
 import MainLobbyScreen from './components/lobby/MainLobbyScreen'
 import SudokuHUD from './components/SudokuHUD'
 import ArenaLoadingScreen from './components/ArenaLoadingScreen'
-import {
-  initAudioUnlockListeners,
-  stopAllMusicAndAmbience,
-  syncAudioEnvironment,
-} from './services/soundService'
 import { useAppStore } from './store/useAppStore'
-import { useSudokuStore } from './store/useSudokuStore'
 
 const gameCanvasImporter = () => import('./scenes/GameCanvas')
 const LazyGameCanvas = lazy(gameCanvasImporter)
@@ -30,50 +24,7 @@ export function preloadGameCanvas(): void {
 export default function App() {
   const screen = useAppStore((s) => s.screen)
   const selectedMap = useAppStore((s) => s.selectedMap)
-  const bgmEnabled = useAppStore((s) => s.settings.bgmEnabled)
-  const bgmVolume = useAppStore((s) => s.settings.bgmVolume)
-  const ambienceEnabled = useAppStore((s) => s.settings.ambienceEnabled)
-  const ambienceVolume = useAppStore((s) => s.settings.ambienceVolume)
-  const isTimeCritical = useSudokuStore(
-    (s) =>
-      !s.isWon &&
-      !s.isLost &&
-      s.timeLimitSeconds !== null &&
-      s.timeLimitSeconds - s.elapsedSeconds <= 60,
-  )
   const [isSceneReady, setIsSceneReady] = useState(false)
-
-  // Install one-time gesture unlock listeners for Web Audio API compliance
-  useEffect(() => {
-    const cleanupUnlock = initAudioUnlockListeners()
-    return () => {
-      cleanupUnlock()
-      stopAllMusicAndAmbience()
-    }
-  }, [])
-
-  // Synchronize per-world BGM & Ambience whenever screen, map, urgency, or mixer changes
-  useEffect(() => {
-    syncAudioEnvironment({
-      screen,
-      mapId: selectedMap,
-      isTimeCritical: screen === 'game' && isTimeCritical,
-      settings: {
-        bgmEnabled,
-        bgmVolume,
-        ambienceEnabled,
-        ambienceVolume,
-      },
-    })
-  }, [
-    screen,
-    selectedMap,
-    isTimeCritical,
-    bgmEnabled,
-    bgmVolume,
-    ambienceEnabled,
-    ambienceVolume,
-  ])
 
   // Reset ready flag whenever returning to Lobby or switching maps before a match
   useEffect(() => {

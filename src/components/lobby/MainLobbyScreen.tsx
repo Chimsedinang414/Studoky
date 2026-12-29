@@ -13,13 +13,10 @@ import {
   Swords,
   Timer,
   Trophy,
-  Volume2,
-  VolumeX,
 } from 'lucide-react'
 import { preloadGameCanvas } from '../../App'
 import { preloadSeasonalMap } from '../../game/maps/MapRenderer3D'
 import lobbyIntroVideoUrl from '../../services/introdu/merged_intro.mp4?url'
-import { playSoundEffect } from '../../services/soundService'
 import { useAppStore } from '../../store/useAppStore'
 import { RELIC_CATALOG } from '../../types/collection'
 import {
@@ -386,10 +383,7 @@ export function MainLobbyScreen() {
   const selectedDifficulty = useAppStore((s) => s.selectedDifficulty)
   const selectedMode = useAppStore((s) => s.selectedMode)
   const cameraMode = useAppStore((s) => s.cameraMode)
-  const settings = useAppStore((s) => s.settings)
-  const renderStyle = settings.renderStyle
-  const isAnyAudioEnabled =
-    settings.bgmEnabled || settings.ambienceEnabled || settings.sfxEnabled
+  const renderStyle = useAppStore((s) => s.settings.renderStyle)
   const selectMap = useAppStore((s) => s.selectMap)
   const selectDifficulty = useAppStore((s) => s.selectDifficulty)
   const selectMode = useAppStore((s) => s.selectMode)
@@ -412,15 +406,11 @@ export function MainLobbyScreen() {
   const mapStripRef = useRef<HTMLDivElement>(null)
 
   const handleSelectMap = (mapId: MapId) => {
-    if (mapId === selectedMap && isIntroVideoShown) {
-      playSoundEffect('mapSwitch', settings.sfxEnabled, settings.sfxVolume)
-    }
     selectMap(mapId)
     setUseVideoBackdrop(false)
   }
 
   const scrollMapStrip = (direction: -1 | 1) => {
-    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     mapStripRef.current?.scrollBy({ left: direction * 220, behavior: 'smooth' })
   }
 
@@ -538,10 +528,7 @@ export function MainLobbyScreen() {
               {!videoFailed && (
                 <button
                   type="button"
-                  onClick={() => {
-                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
-                    setUseVideoBackdrop((prev) => !prev)
-                  }}
+                  onClick={() => setUseVideoBackdrop((prev) => !prev)}
                   title={
                     useVideoBackdrop
                       ? 'Đang phát Video Intro lặp lại (nhấn để xem ảnh đảo đang chọn)'
@@ -559,26 +546,6 @@ export function MainLobbyScreen() {
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !isAnyAudioEnabled
-                  updateSettings({
-                    bgmEnabled: next,
-                    ambienceEnabled: next,
-                    sfxEnabled: next,
-                  })
-                }}
-                title={isAnyAudioEnabled ? 'Tắt nhanh toàn bộ âm thanh' : 'Bật lại âm thanh'}
-                aria-label={isAnyAudioEnabled ? 'Tắt toàn bộ âm thanh' : 'Bật toàn bộ âm thanh'}
-                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#2b2522]/25 bg-white/80 transition hover:border-[#2b2522] hover:bg-white"
-              >
-                {isAnyAudioEnabled ? (
-                  <Volume2 className="h-3.5 w-3.5 text-[#1f6f65]" strokeWidth={2.4} />
-                ) : (
-                  <VolumeX className="h-3.5 w-3.5 text-rose-700" strokeWidth={2.4} />
-                )}
-              </button>
             </div>
             <FiligreeWing color={skyTheme.wingAccent} flip />
           </div>
@@ -659,7 +626,6 @@ export function MainLobbyScreen() {
                 <button
                   type="button"
                   onClick={() => {
-                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
                     updateSettings({
                       renderStyle:
                         renderStyle === 'illustrated25d' ? 'diorama3d' : 'illustrated25d',

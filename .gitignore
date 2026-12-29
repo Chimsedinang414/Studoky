@@ -15,6 +15,7 @@ dist-ssr
 *.tsbuildinfo
 .vite
 coverage
+src/services/audio/
 
 # Environment & Secrets
 .env

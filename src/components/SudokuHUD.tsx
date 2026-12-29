@@ -21,13 +21,10 @@ import {
   Stamp,
   Timer,
   Trophy,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react'
 import { useSudokuStore } from '../store/useSudokuStore'
 import { useAppStore } from '../store/useAppStore'
-import { playSoundEffect } from '../services/soundService'
 import { RARITY_META } from '../types/collection'
 import { DIFFICULTY_META, GAME_MODE_META, MAP_CATALOG } from '../types/gameFlow'
 import SettingsModal from './settings/SettingsModal'
@@ -254,20 +251,6 @@ export function SudokuHUD() {
     return () => window.clearTimeout(timerId)
   }, [isWon])
 
-  // Play sparkling stamp-drop chime once when Phase 2 PvZ collectible card appears
-  useEffect(() => {
-    if (isWon && isRewardReady && pendingReward && !isInspectingIsland) {
-      playSoundEffect('stampDrop', settings.sfxEnabled, settings.sfxVolume)
-    }
-  }, [
-    isWon,
-    isRewardReady,
-    pendingReward,
-    isInspectingIsland,
-    settings.sfxEnabled,
-    settings.sfxVolume,
-  ])
-
   const hasRecordedResultRef = useRef(false)
   useEffect(() => {
     if (isWon && !hasRecordedResultRef.current) {
@@ -333,21 +316,8 @@ export function SudokuHUD() {
   }
 
   const handleNewPuzzleClick = () => {
-    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
     clearVictoryRewards()
     initBoard()
-  }
-
-  const isAnyAudioEnabled =
-    settings.bgmEnabled || settings.ambienceEnabled || settings.sfxEnabled
-
-  const handleQuickMuteToggle = () => {
-    const nextEnabled = !isAnyAudioEnabled
-    updateSettings({
-      bgmEnabled: nextEnabled,
-      ambienceEnabled: nextEnabled,
-      sfxEnabled: nextEnabled,
-    })
   }
 
   return (
@@ -466,7 +436,6 @@ export function SudokuHUD() {
           <button
             type="button"
             onClick={() => {
-              playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
               updateSettings({
                 renderStyle: renderStyle === 'illustrated25d' ? 'diorama3d' : 'illustrated25d',
               })
@@ -501,20 +470,6 @@ export function SudokuHUD() {
               </span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={handleQuickMuteToggle}
-            title={isAnyAudioEnabled ? 'Tắt nhanh toàn bộ âm thanh' : 'Bật lại âm thanh'}
-            aria-label={isAnyAudioEnabled ? 'Tắt toàn bộ âm thanh' : 'Bật toàn bộ âm thanh'}
-            className="artisan-btn inline-flex items-center gap-1.5 px-3 py-2 text-xs font-extrabold"
-          >
-            {isAnyAudioEnabled ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#1f6f65]" strokeWidth={2.3} />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-rose-700" strokeWidth={2.3} />
-            )}
-          </button>
 
           <button
             type="button"
@@ -566,7 +521,6 @@ export function SudokuHUD() {
               <button
                 type="button"
                 onClick={() => {
-                  playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
                   setIsInspectingIsland(false)
                 }}
                 className="artisan-btn-primary ml-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-extrabold"
@@ -734,7 +688,6 @@ export function SudokuHUD() {
                 <button
                   type="button"
                   onClick={() => {
-                    playSoundEffect('uiClick', settings.sfxEnabled, settings.sfxVolume)
                     setIsInspectingIsland(true)
                   }}
                   className="artisan-btn inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold sm:text-sm"
